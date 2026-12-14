@@ -2,11 +2,13 @@
 // and how the ambience follows the player through the valley.
 import * as THREE from 'three';
 import { createChimePlayer } from './chimes.js';
+import { createSpirePlayer } from './spire.js';
 
 export function connectAudio(audio, game, ui, falls) {
   const right = new THREE.Vector3(), cam = new THREE.Vector3();
   const at = (name, pos, opts) => audio.sfxAt(name, pos, cam, right, opts);
   const chimePlayer = createChimePlayer(audio);
+  const spirePlayer = createSpirePlayer(audio);
   let triumph = 0;
   // A newer sound where the set has one, the older stand-in where it does not.
   const k = (name, alt) => (audio.manifest?.sfx?.[name] ? name : alt);
@@ -126,16 +128,14 @@ export function connectAudio(audio, game, ui, falls) {
       if (d.type === 'wake' && e) at('enemy_wake', e.pos, { volume: boss ? 0.9 : 0.6, range: 18, pitch: boss ? 0.7 : 1 });
     }
     if (type === 'tuned') {
-      audio.sfx('spire_tune', { volume: 1, wet: 0.45 });
-      audio.sfx('restore', { volume: 0.7, wet: 0.3 });
+      // Align spire_tune_1.ogg's dominant 778.6 Hz singing partial (+14c -> 784.9 Hz G5) to Victor Lux.
+      audio.sfx('spire_tune', { volume: 0.9, pitch: 1.008, spread: 0, wet: 0.5 });
+      audio.sfx('restore', { volume: 0.65, wet: 0.35 });
       audio.playMusic('triumph', 1.2);
       triumph = 1;
       if (d.spire.id === 'cantor') setTimeout(() => audio.sfx('bridge', { volume: 0.8 }), 1800);
     }
-    if (type === 'tuning' && d.phase === 'result') {
-      if (d.ok) { audio.sfx('pickup', { volume: 0.7, pitch: d.pitch, spread: 0, wet: 0.5 }); if (d.perfect) audio.sfx('crystal', { volume: 0.3, wet: 0.5 }); }
-      else audio.sfx('block', { volume: 0.25, pitch: 0.6, wet: 0.4 });
-    }
+    if (type === 'tuning') spirePlayer.onTuning(d, game.tuning?.s?.id);
     if (type === 'note') audio.sfx('pickup', { volume: 0.5, pitch: d.pitch, spread: 0, wet: 0.4 });
     if (type === 'objective' && game.state === 'playing') audio.sfx('objective', { volume: 0.4, wet: 0.3 });
     if (type === 'respawn') audio.sfx('respawn', { volume: 0.45, wet: 0.3 });
@@ -163,8 +163,9 @@ export function connectAudio(audio, game, ui, falls) {
       fall = Math.max(fall, 1 / (1 + (d / 55) ** 2));
     }
     audio.update(dt, { mute, fall: Math.min(1, fall * 1.15), lake: here.y < 8 ? 1 : 0 });
-    // The tone of a spire being tuned, for as long as the key is held.
-    audio.hold('tune_hold', game.state === 'playing' && (game.tuning?.active ? game.tuning.phase === 'beats' : game.prompt?.progress !== undefined && game.input.held.has('interact')), game.tuning?.active ? 0.22 : 0.42);
+    // Legacy held-key tuning loop (used only in non-interactive film mode); interactive spire
+    // tuning drives its own court-tuned accumulating cathedral drone via spirePlayer.
+    audio.hold('tune_hold', game.state === 'playing' && !game.tuning?.active && game.prompt?.progress !== undefined && game.input.held.has('interact'), 0.42);
 
     audio.hold('ride_loop', game.state === 'playing' && p.state === 'ride', 0.5);
 

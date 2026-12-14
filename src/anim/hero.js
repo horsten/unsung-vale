@@ -141,7 +141,9 @@ const SW = {
   sprint: { g: [-0.34, -0.2, -0.12], d: [-0.32, -0.4, -0.86] },
   guard: { g: [-0.2, -0.14, 0.32], d: [0.2, 0.62, 0.76] },
   air: { g: [-0.4, -0.06, 0.06], d: [-0.45, 0.35, -0.82] },
-  tune: { g: [-0.1, 0.42, 0.24], d: [0.03, 1, 0.06] },
+  tune: { g: [-0.06, 0.43, 0.25], d: [0.02, 1, 0.08] },
+  tuneStrike: { g: [-0.02, 0.58, 0.35], d: [0.0, 0.93, 0.36] },
+  tuneMiss: { g: [-0.15, 0.30, 0.19], d: [0.16, 0.96, -0.06] },
   plant: { g: [-0.03, -0.04, 0.34], d: [0.0, -1, 0.07] },
   dive: { g: [-0.04, 0.16, 0.22], d: [0.0, -0.98, 0.2] },
   coil: { g: [-0.08, 0.5, -0.06], d: [-0.05, 0.7, -0.7] },
@@ -367,7 +369,11 @@ export class Hero {
     this.rollK += ((p.state === 'roll' ? 1 : 0) - this.rollK) * Math.min(1, 15 * dt);
     this.deadK += ((p.state === 'dead' ? 1 : 0) - this.deadK) * Math.min(1, 9 * dt);
     this.downK = (this.downK ?? 0) + ((p.state === 'down' ? 1 : 0) - (this.downK ?? 0)) * Math.min(1, (p.state === 'down' ? 11 : 5) * dt);
-    const tuning = p.state === 'heal' ? 1 : game.tuning?.active && game.tuning.phase !== 'return' ? 1 : game.prompt?.progress !== undefined && game.input.held.has('interact') ? clamp01(game.prompt.progress * 3 + 0.3) : 0;
+    const spireActive = !!(game.tuning?.active && game.tuning.phase !== 'return');
+    const spireProg = spireActive ? (game.tuning.phase === 'finale' ? 1 : clamp01((game.tuning.beat ?? 0) / Math.max(1, game.tuning.total ?? 4))) : 0;
+    this.tunePulse = (this.tunePulse ?? 0) * Math.exp(-dt * 6.2);
+    this.tuneMiss = (this.tuneMiss ?? 0) * Math.exp(-dt * 5.2);
+    const tuning = p.state === 'heal' ? 1 : spireActive ? 1 : game.prompt?.progress !== undefined && game.input.held.has('interact') ? clamp01(game.prompt.progress * 3 + 0.3) : 0;
     this.tuneK += (tuning - this.tuneK) * Math.min(1, 7 * dt);
     // Ready for a fight while something is awake nearby, and for a moment after a strike.
     let threat = !!p.lockTarget;
@@ -486,15 +492,16 @@ export class Hero {
     R.rot('Hips', fwdLean * 0.5 + A.hips[0], pelYaw + A.hips[1] - 0.12 * fight * (1 - g), pelRoll - this.lean * 0.2 + A.hips[2]);
     R.rot('Spine', fwdLean * 0.4 + 0.008 * br + A.chest[0] * 0.45, -pelYaw * 1.1 + A.chest[1] * 0.45 - 0.1 * fight * (1 - g), -pelRoll * 0.7 - this.lean * 0.1 + A.chest[2] * 0.5);
     if (kn > 0.001) { R.rot('Spine', 0.1 * kn); R.rot('Chest', 0.14 * kn); R.rot('Head', 0.34 * kn); }
-    R.rot('Chest', fwdLean * 0.3 + 0.012 * br + A.chest[0] * 0.55, -pelYaw * 1.2 + A.chest[1] * 0.55 - 0.1 * fight * (1 - g), -pelRoll * 0.5 + A.chest[2] * 0.5);
-    // The head stays level and looks where he is going, or at what he is fighting.
+    const spireLookUp = spireActive ? this.tuneK * (0.1 + 0.22 * spireProg + 0.08 * this.tunePulse) : 0;
+    R.rot('Chest', fwdLean * 0.3 + 0.012 * br + A.chest[0] * 0.55 - spireLookUp * 0.28, -pelYaw * 1.2 + A.chest[1] * 0.55 - 0.1 * fight * (1 - g), -pelRoll * 0.5 + A.chest[2] * 0.5);
+    // The head stays level and looks where he is going, or at what he is fighting — or up the spire he is waking.
     let look = 0;
     if (p.lockTarget) look = wrap(Math.atan2(p.lockTarget.pos.x - p.pos.x, p.lockTarget.pos.z - p.pos.z) - p.yaw);
-    else look = Math.max(-0.5, Math.min(0.5, this.yawVel * 0.12)) + 0.12 * Math.sin(t * 0.31) * (1 - g) * (1 - this.combat);
+    else look = Math.max(-0.5, Math.min(0.5, this.yawVel * 0.12)) + 0.12 * Math.sin(t * 0.31) * (1 - g) * (1 - this.combat) * (1 - this.tuneK);
     this.headYaw += (Math.max(-1, Math.min(1, look)) - this.headYaw) * Math.min(1, 6 * dt);
     const bodyYaw = A.hips[1] + A.chest[1] - 0.32 * fight * (1 - g);
-    R.rot('Neck', -(fwdLean * 0.5 + A.chest[0] * 0.3), (this.headYaw - bodyYaw) * 0.4, 0);
-    R.rot('Head', -(fwdLean * 0.55 + A.chest[0] * 0.35 + A.hips[0] * 0.5), (this.headYaw - bodyYaw) * 0.5, this.lean * 0.1);
+    R.rot('Neck', -(fwdLean * 0.5 + A.chest[0] * 0.3 + spireLookUp * 0.45), (this.headYaw - bodyYaw) * 0.4, 0);
+    R.rot('Head', -(fwdLean * 0.55 + A.chest[0] * 0.35 + A.hips[0] * 0.5 + spireLookUp * 0.65), (this.headYaw - bodyYaw) * 0.5, this.lean * 0.1);
 
     // --- arms (the right one is placed by the sword further down) ---
     const swing = Math.cos(ph);
@@ -731,7 +738,12 @@ if (this.hurtK > 0.01) {
         if (sprK * g > 0.001) { tg.lerp(SW.sprint.gv, sprK * g); tq.slerp(SW.sprint.q, sprK * g); }
         if (fight > 0.001) { tg.lerp(SW.guard.gv, fight); tq.slerp(SW.guard.q, fight); }
         if (air > 0.001) { tg.lerp(SW.air.gv, air * 0.8); tq.slerp(SW.air.q, air * 0.8); }
-        if (this.tuneK > 0.001) { tg.lerp(SW.tune.gv, this.tuneK); tq.slerp(SW.tune.q, this.tuneK); }
+        if (this.tuneK > 0.001) {
+          tg.lerp(SW.tune.gv, this.tuneK); tq.slerp(SW.tune.q, this.tuneK);
+          const sp = clamp01(this.tunePulse) * this.tuneK, sm = clamp01(this.tuneMiss) * this.tuneK;
+          if (sp > 0.001) { tg.lerp(SW.tuneStrike.gv, sp); tq.slerp(SW.tuneStrike.q, sp); }
+          if (sm > 0.001) { tg.lerp(SW.tuneMiss.gv, sm); tq.slerp(SW.tuneMiss.q, sm); }
+        }
         if (kn > 0.001) { tg.lerp(SW.plant.gv, kn); tq.slerp(SW.plant.q, kn); }
         if (plunging && !p.plungeHit) { const pose = p.stateTime < TUNE.plunge.hang * 0.7 ? SW.coil : SW.dive; tg.copy(pose.gv); tq.copy(pose.q); }
         if (ride > 0.001) { tg.lerp(SW.ride.gv, ride); tq.slerp(SW.ride.q, ride); }
@@ -742,14 +754,15 @@ if (this.hurtK > 0.01) {
           tg = _v0.copy(_v3); tq = _q0.copy(_q1);
           if (this.swG.distanceTo(tg) < 0.035 && this.swQ.angleTo(tq) < 0.2) this._sheathe();
         }
-        const k = Math.min(1, dt * (plunging ? 26 : p.state === 'move' ? 11 : 16));
+        const tuneSnap = spireActive && (this.tunePulse > 0.04 || this.tuneMiss > 0.04);
+        const k = Math.min(1, dt * (plunging || tuneSnap ? 26 : p.state === 'move' ? 11 : 16));
         this.swG.lerp(tg, k); this.swQ.slerp(tq, k);
       }
       if (this.sheathed) this._scabbardInU(this.swG, this.swQ);       // the hand's target stays on the hilt while it lets go
       const armW = clamp01(1 - this.rollK * 1.5) * (1 - this.deadK) * (1 - this.armFree) * (1 - sw) * (1 - 0.85 * ease(clamp01(this.downK)));
       this._placeSword(this.swG, this.swQ, this.uPos, this.uQ, armW);
-      // Second hand on the grip for the heavy strike.
-      const two = Math.max(A.two, kn, this.plungeK ?? 0, ride);
+      // Second hand on the grip for the heavy strike — or supporting the pommel while tuning a spire.
+      const two = Math.max(A.two, kn, this.plungeK ?? 0, ride, spireActive ? this.tuneK * 0.88 : 0);
       if (two > 0.01) {
         const d = _v0.set(0, 1, 0).applyQuaternion(this.sword.getWorldQuaternion(_q0));
         // On the grip below the right hand; riding a string, out along the flat of the blade.
@@ -821,7 +834,8 @@ if (this.hurtK > 0.01) {
     // A light breeze from the valley, or the current of his wake when afloat.
     const swimMove = ease(clamp01(this.swimMoveK));
     this.cloth.water = sw > 0.01 && Number.isFinite(p.water) ? { level: p.water, weight: sw, move: swimMove } : null;
-    const airWx = 0.28 + Math.sin(t * 0.7) * 0.14 - p.vel.x * 0.05, airWz = 0.14 - p.vel.z * 0.05;
+    const draft = spireActive ? this.tuneK * (0.32 + 1.05 * spireProg + 1.6 * this.tunePulse + (game.tuning.phase === 'finale' ? 2.2 : 0)) : 0;
+    const airWx = 0.28 + Math.sin(t * 0.7) * 0.14 - p.vel.x * 0.05 - sy * draft, airWz = 0.14 - p.vel.z * 0.05 - cy * draft;
     const wake = 0.22 + swimMove * 0.55 + speed * 0.42, rip = (0.10 + 0.14 * swimMove) * Math.sin(t * 2.2);
     const swimWx = -sy * wake + cy * rip - p.vel.x * 0.18, swimWz = -cy * wake - sy * rip - p.vel.z * 0.18;
     this.cloth.wind.set(lerp(airWx, swimWx, sw), 0, lerp(airWz, swimWz, sw));
@@ -856,7 +870,9 @@ if (this.hurtK > 0.01) {
         this._cutErr = [base.clone().sub(new THREE.Vector3(0, 0.165, 0).applyQuaternion(sq).add(gp)), tip.clone().sub(new THREE.Vector3(0, 1.03, 0).applyQuaternion(sq).add(gp))];
       }
       if (cutting) { this.trailPts.push({ b: base, t: tip, at: t }); this._cutT = p.stateTime; } else { this._cutT = undefined; this._cutErr = null; }
-      if (this.bladeGlow) this.bladeGlow.w += ((cutting ? 3.4 : 1.2) - this.bladeGlow.w) * Math.min(1, dt * 18);
+      const tuneGlow = spireActive ? 1.85 + 1.8 * spireProg + 3.4 * this.tunePulse - 0.65 * this.tuneMiss : 1.2;
+      const wantGlow = cutting ? 3.4 : Math.max(1.0, tuneGlow);
+      if (this.bladeGlow) this.bladeGlow.w += (wantGlow - this.bladeGlow.w) * Math.min(1, dt * 18);
       const LIFE = 0.17;
       while (this.trailPts.length && (t - this.trailPts[0].at > LIFE || this.trailPts.length > this.trailN)) this.trailPts.shift();
       const n = this.trailPts.length;

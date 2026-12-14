@@ -289,8 +289,8 @@ export class UI {
     if (type === 'bell') this.toast(d.done ? `${cap(NAMES[d.id])} answers` : 'A bell rings', `${d.count} of ${d.total}`);
     if (type === 'tuning') {
       if (d.phase === 'begin') { el.beat.classList.add('on'); el.beatPips.innerHTML = '<i></i>'.repeat(d.total); el.hud.classList.add('quiet'); }
-      if (d.phase === 'beat') { el.beatRing.style.animation = 'none'; void el.beatRing.offsetWidth; el.beatRing.style.animation = `beat ${d.period}s linear forwards`; el.beatCue.classList.remove('good', 'miss'); }
-      if (d.phase === 'result') { el.beatCue.classList.add(d.ok ? 'good' : 'miss'); el.beatRing.style.animation = 'none'; [...el.beatPips.children].forEach((x, i) => x.classList.toggle('on', i < d.beat)); }
+      if (d.phase === 'beat') { el.beatRing.style.animation = 'none'; void el.beatRing.offsetWidth; el.beatRing.style.animation = `beat ${d.period}s linear forwards`; el.beatCue.classList.remove('good', 'perfect', 'miss'); }
+      if (d.phase === 'result') { el.beatCue.classList.add(...(d.ok ? (d.perfect ? ['good', 'perfect'] : ['good']) : ['miss'])); el.beatRing.style.animation = 'none'; [...el.beatPips.children].forEach((x, i) => x.classList.toggle('on', i < d.beat)); }
       if (d.phase === 'finale') el.beat.classList.remove('on');
       if (d.phase === 'end') { el.beat.classList.remove('on'); el.hud.classList.remove('quiet'); if (this._skill) { const s = this._skill; this._skill = null; this.card(s.name, s.how); } }
     }

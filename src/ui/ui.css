@@ -214,10 +214,13 @@
 #hud .beat .cue.good { transform: scale(1.14); }
 #hud .beat .cue.good::before { background: var(--gold); }
 #hud .beat .cue.good b { color: #14161a; }
-#hud .beat .cue.miss::before { box-shadow: inset 0 0 0 1.5px var(--ink-3); }
+#hud .beat .cue.perfect { transform: scale(1.24); }
+#hud .beat .cue.perfect::before { background: #ffe4a8; box-shadow: 0 0 20px rgba(255, 206, 112, 0.8), inset 0 0 0 1.5px #fff2d0; }
+#hud .beat .cue.miss { transform: scale(0.92); }
+#hud .beat .cue.miss::before { box-shadow: inset 0 0 0 1.5px var(--ink-3); background: rgba(60, 48, 54, 0.45); }
 #hud .beat .pips { display: flex; gap: 9px; }
 #hud .beat .pips i { width: 7px; height: 7px; transform: rotate(45deg); box-shadow: inset 0 0 0 1px var(--ink-2); transition: background 0.25s, box-shadow 0.25s; }
-#hud .beat .pips i.on { background: var(--gold); box-shadow: none; }
+#hud .beat .pips i.on { background: var(--gold); box-shadow: 0 0 8px rgba(232, 184, 102, 0.65); }
 @keyframes beat { from { transform: rotate(45deg) scale(3); opacity: 0; } 15% { opacity: 0.9; } to { transform: rotate(45deg) scale(1); opacity: 1; } }
 #hud.quiet .goal, #hud.quiet .vitals, #hud.quiet .marker, #hud.quiet .hints, #hud.quiet .grab, #hud.quiet .tally, #hud.quiet .compass, #hud.quiet .prompt, #hud.quiet .card { opacity: 0 !important; transition: opacity 0.4s; }
 #hud .fps { position: absolute; right: 16px; bottom: 10px; font-size: 12px; color: var(--ink-3); font-variant-numeric: tabular-nums; }
