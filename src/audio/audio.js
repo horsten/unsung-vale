@@ -9,7 +9,7 @@ export class AudioManager {
     this.muffle = 0;
   }
 
-  async init(base = '/audio/') {
+  async init(base = `${import.meta.env?.BASE_URL ?? '/'}audio/`) {
     this.base = base;
     try {
       const res = await fetch(base + 'manifest.json');

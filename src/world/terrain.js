@@ -410,11 +410,12 @@ void main() {
 
 export class Terrain {
   static async load(pipe, onProgress = () => {}) {
-    const meta = await (await fetch('/world/world.json')).json();
+    const base = import.meta.env?.BASE_URL ?? '/';
+    const meta = await (await fetch(`${base}world/world.json`)).json();
     onProgress('heights', 0.1);
     const [core, region] = await Promise.all([
-      loadHeights('/world/core_h.bin', meta.core),
-      loadHeights('/world/region_h.bin', meta.region),
+      loadHeights(`${base}world/core_h.bin`, meta.core),
+      loadHeights(`${base}world/region_h.bin`, meta.region),
     ]);
     onProgress('maps', 0.5);
     return new Terrain(pipe, core, region, meta);

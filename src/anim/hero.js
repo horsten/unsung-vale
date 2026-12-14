@@ -240,7 +240,7 @@ const _q0 = new THREE.Quaternion(), _q1 = new THREE.Quaternion(), _q2 = new THRE
 const YAXIS = new THREE.Vector3(0, 1, 0);
 
 export class Hero {
-  static async load(pipe, url = '/models/hero.glb') {
+  static async load(pipe, url = `${import.meta.env?.BASE_URL ?? '/'}models/hero.glb`) {
     const gltf = await new GLTFLoader().loadAsync(url);
     return new Hero(pipe, gltf.scene);
   }
