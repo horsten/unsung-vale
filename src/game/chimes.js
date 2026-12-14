@@ -74,18 +74,30 @@ export class Chimes {
   _ring(c, b) {
     const g = this.g;
     b.swing = 1;
-    g.vfx.wave(b.x, c.y + 1.9, b.z, { kind: 1, r0: 0.15, r1: 1.6 + 0.5 * (2 - b.voice), life: 0.5, strength: 0.9, width: 0.08, color: [3.4, 2.5, 1.1] });
-    g.particles.burst(b.x, c.y + 1.8, b.z, 8, { speed: 2.5, life: 0.6, size: 0.04, color: [4, 3, 1.4], gravity: 2, drag: 1.5 });
-    if (c.done) { g.emit('chime', { phase: 'ring', pitch: PITCH[b.voice] }); return; }
+    if (c.done) {
+      for (const q of c.bells) if (q !== b) q.swing = Math.max(q.swing, 0.2);
+      g.vfx.wave(b.x, c.y + 1.9, b.z, { kind: 1, r0: 0.15, r1: 1.6 + 0.5 * (2 - b.voice), life: 0.5, strength: 0.9, width: 0.08, color: [3.4, 2.5, 1.1] });
+      g.particles.burst(b.x, c.y + 1.8, b.z, 8, { speed: 2.5, life: 0.6, size: 0.04, color: [4, 3, 1.4], gravity: 2, drag: 1.5 });
+      g.emit('chime', { phase: 'ring', id: c.id, n: c.n, voice: b.voice, solved: true, pos: b, y: c.y + 2.1, bells: c.bells, pitch: PITCH[b.voice] });
+      return;
+    }
     if (b.voice === c.next) {
       c.next++; b.lit = true;
-      g.emit('chime', { phase: 'ring', pitch: PITCH[b.voice], right: true });
+      for (const q of c.bells) if (q !== b && q.lit) q.swing = Math.max(q.swing, 0.24);
+      g.vfx.wave(b.x, c.y + 1.9, b.z, { kind: 1, r0: 0.15, r1: 1.6 + 0.5 * (2 - b.voice), life: 0.5, strength: 0.9, width: 0.08, color: [3.4, 2.5, 1.1] });
+      g.particles.burst(b.x, c.y + 1.8, b.z, 8 + c.next * 3, { speed: 2.5, life: 0.6, size: 0.04, color: [4, 3, 1.4], gravity: 2, drag: 1.5 });
+      g.emit('chime', { phase: 'ring', id: c.id, n: c.n, voice: b.voice, step: c.next, right: true, pos: b, y: c.y + 2.1, bells: c.bells, pitch: PITCH[b.voice] });
       if (c.next >= 3) this._solve(c);
     } else {
-      // Out of order: they fall quiet and it begins again (with this one, if it is the lowest).
-      for (const q of c.bells) q.lit = false;
-      c.next = b.voice === 0 ? 1 : 0; b.lit = b.voice === 0;
-      g.emit('chime', { phase: 'ring', pitch: PITCH[b.voice], wrong: b.voice !== 0 });
+      // Out of order: the chord sours, lit bells quench, and the sequence begins anew.
+      for (const q of c.bells) {
+        if (q.lit && q !== b) q.swing = Math.max(q.swing, 0.16);
+        q.lit = false;
+      }
+      c.next = 0;
+      g.vfx.wave(b.x, c.y + 1.9, b.z, { kind: 1, r0: 0.15, r1: 1.25, life: 0.36, strength: 0.65, width: 0.11, color: [1.15, 0.72, 0.58] });
+      g.particles.burst(b.x, c.y + 1.8, b.z, 5, { speed: 1.8, life: 0.4, size: 0.035, color: [1.3, 0.85, 0.6], gravity: 3.2, drag: 2.0 });
+      g.emit('chime', { phase: 'ring', id: c.id, n: c.n, voice: b.voice, step: 0, wrong: true, pos: b, y: c.y + 2.1, bells: c.bells, pitch: PITCH[b.voice] });
     }
   }
 
@@ -93,12 +105,13 @@ export class Chimes {
     const g = this.g;
     c.done = true;
     (g.chimesDone ??= []).push(c.id);
+    for (const q of c.bells) q.swing = Math.max(q.swing, 0.55);
     for (const [dl, r] of [[0.15, 7], [0.4, 12]]) g.vfx.wave(c.x, c.y + 0.25, c.z, { r0: 0.5, r1: r, life: 1.1, strength: 1.0, width: 0.05, color: [3.2, 2.3, 1.0], delay: dl });
     for (let k = 0; k < 40; k++) { const a = Math.random() * 6.283; g.particles.spawn(c.x + Math.cos(a) * 1.2, c.y + 2, c.z + Math.sin(a) * 1.2, { vel: [Math.cos(a) * 1.5, 2 + Math.random() * 4, Math.sin(a) * 1.5], life: 1.2 + Math.random() * 0.8, size: 0.05, color: [4.2, 3.1, 1.4], drag: 1.0, gravity: 1.5 }); }
     const xp = 60;
     g.xp += xp; g.emit('xp', { amount: xp, total: g.xp });
     g.rest(); g.flash = Math.max(g.flash, 0.2);
-    g.emit('chime', { phase: 'done', line: LINES[c.n % LINES.length], xp, count: this.doneCount, total: this.list.length });
+    g.emit('chime', { phase: 'done', id: c.id, n: c.n, y: c.y + 2.1, bells: c.bells, line: LINES[c.n % LINES.length], xp, count: this.doneCount, total: this.list.length });
     g.save();
   }
 

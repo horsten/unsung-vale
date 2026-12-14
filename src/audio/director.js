@@ -1,10 +1,12 @@
 // Connects game events to sound: which effect plays for what, which music fits the moment,
 // and how the ambience follows the player through the valley.
 import * as THREE from 'three';
+import { createChimePlayer } from './chimes.js';
 
 export function connectAudio(audio, game, ui, falls) {
   const right = new THREE.Vector3(), cam = new THREE.Vector3();
   const at = (name, pos, opts) => audio.sfxAt(name, pos, cam, right, opts);
+  const chimePlayer = createChimePlayer(audio);
   let triumph = 0;
   // A newer sound where the set has one, the older stand-in where it does not.
   const k = (name, alt) => (audio.manifest?.sfx?.[name] ? name : alt);
@@ -63,10 +65,7 @@ export function connectAudio(audio, game, ui, falls) {
     }
     if (type === 'geode') { audio.sfx('shatter', { volume: 0.45, pitch: 1.5, spread: 0 }); audio.sfx(k('crystal', 'pickup'), { volume: 0.5, pitch: 1.2 + Math.random() * 0.3, spread: 0, wet: 0.4 }); }
     if (type === 'bark' && !d.off) audio.sfx(k('talk', 'ui_hover'), { volume: 0.2, pitch: d.n?.def.h < 0.8 ? 1.45 : 0.95 + Math.random() * 0.2, spread: 0 });
-    if (type === 'chime') {
-      if (d.phase === 'ring') { audio.sfx(k('crystal', 'pickup'), { volume: d.wrong ? 0.35 : 0.6, pitch: d.pitch, spread: 0, wet: 0.5 }); if (d.wrong) audio.sfx(k('block', 'hurt'), { volume: 0.22, pitch: 0.6, spread: 0 }); }
-      if (d.phase === 'done') { [0.75, 1.0, 1.335, 1.5].forEach((pt, i) => setTimeout(() => audio.sfx(k('crystal', 'pickup'), { volume: 0.5, pitch: pt, spread: 0, wet: 0.6 }), 350 + i * 150)); audio.sfx(k('quest_done', 'upgrade'), { volume: 0.5, spread: 0, wet: 0.4 }); }
-    }
+    if (type === 'chime') chimePlayer.onEvent(d, cam, right);
     if (type === 'cadence') {
       if (d.up) audio.sfx(k('item', 'pickup'), { volume: 0.3, pitch: 0.85 + 0.16 * d.level, spread: 0, wet: 0.45 });
       if (d.up && d.level === 4) audio.sfx(k('bell', 'crystal'), { volume: 0.32, pitch: 1.5, spread: 0, wet: 0.5 });
