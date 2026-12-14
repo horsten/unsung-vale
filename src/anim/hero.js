@@ -369,12 +369,17 @@ export class Hero {
     this.rollK += ((p.state === 'roll' ? 1 : 0) - this.rollK) * Math.min(1, 15 * dt);
     this.deadK += ((p.state === 'dead' ? 1 : 0) - this.deadK) * Math.min(1, 9 * dt);
     this.downK = (this.downK ?? 0) + ((p.state === 'down' ? 1 : 0) - (this.downK ?? 0)) * Math.min(1, (p.state === 'down' ? 11 : 5) * dt);
-    const spireActive = !!(game.tuning?.active && game.tuning.phase !== 'return');
-    const spireProg = spireActive ? (game.tuning.phase === 'finale' ? 1 : clamp01((game.tuning.beat ?? 0) / Math.max(1, game.tuning.total ?? 4))) : 0;
-    this.tunePulse = (this.tunePulse ?? 0) * Math.exp(-dt * 6.2);
+    const tu = game.tuning;
+    const spireWeight = !tu?.active ? 0
+      : tu.phase === 'finale' ? 1 - 0.55 * sstep(3.8, 6.2, tu.t ?? 0)
+      : tu.phase === 'return' ? 0.45 * (1 - sstep(0.0, 1.1, tu.t ?? 0))
+      : 1;
+    const spireActive = spireWeight > 0.01;
+    const spireProg = spireActive ? (tu.phase === 'ascend' || tu.phase === 'finale' || tu.phase === 'return' ? 1 : clamp01((tu.beat ?? 0) / Math.max(1, tu.total ?? 4))) : 0;
+    this.tunePulse = (this.tunePulse ?? 0) * Math.exp(-dt * 5.6);
     this.tuneMiss = (this.tuneMiss ?? 0) * Math.exp(-dt * 5.2);
-    const tuning = p.state === 'heal' ? 1 : spireActive ? 1 : game.prompt?.progress !== undefined && game.input.held.has('interact') ? clamp01(game.prompt.progress * 3 + 0.3) : 0;
-    this.tuneK += (tuning - this.tuneK) * Math.min(1, 7 * dt);
+    const tuning = p.state === 'heal' ? 1 : spireActive ? spireWeight : game.prompt?.progress !== undefined && game.input.held.has('interact') ? clamp01(game.prompt.progress * 3 + 0.3) : 0;
+    this.tuneK += (tuning - this.tuneK) * Math.min(1, 6.5 * dt);
     // Ready for a fight while something is awake nearby, and for a moment after a strike.
     let threat = !!p.lockTarget;
     if (!threat) for (const e of game.enemies.list) if (e.alive && e.state !== 'dormant' && e.pos.distanceToSquared(p.pos) < 196) { threat = true; break; }
@@ -834,7 +839,8 @@ if (this.hurtK > 0.01) {
     // A light breeze from the valley, or the current of his wake when afloat.
     const swimMove = ease(clamp01(this.swimMoveK));
     this.cloth.water = sw > 0.01 && Number.isFinite(p.water) ? { level: p.water, weight: sw, move: swimMove } : null;
-    const draft = spireActive ? this.tuneK * (0.32 + 1.05 * spireProg + 1.6 * this.tunePulse + (game.tuning.phase === 'finale' ? 2.2 : 0)) : 0;
+    const finaleSurge = tu?.active && tu.phase === 'finale' ? 2.2 * (1 - sstep(0.5, 4.5, tu.t ?? 0)) : tu?.active && tu.phase === 'ascend' ? 1.4 : 0;
+    const draft = spireActive ? this.tuneK * (0.32 + 1.05 * spireProg + 1.6 * this.tunePulse + finaleSurge) : 0;
     const airWx = 0.28 + Math.sin(t * 0.7) * 0.14 - p.vel.x * 0.05 - sy * draft, airWz = 0.14 - p.vel.z * 0.05 - cy * draft;
     const wake = 0.22 + swimMove * 0.55 + speed * 0.42, rip = (0.10 + 0.14 * swimMove) * Math.sin(t * 2.2);
     const swimWx = -sy * wake + cy * rip - p.vel.x * 0.18, swimWz = -cy * wake - sy * rip - p.vel.z * 0.18;
@@ -870,9 +876,9 @@ if (this.hurtK > 0.01) {
         this._cutErr = [base.clone().sub(new THREE.Vector3(0, 0.165, 0).applyQuaternion(sq).add(gp)), tip.clone().sub(new THREE.Vector3(0, 1.03, 0).applyQuaternion(sq).add(gp))];
       }
       if (cutting) { this.trailPts.push({ b: base, t: tip, at: t }); this._cutT = p.stateTime; } else { this._cutT = undefined; this._cutErr = null; }
-      const tuneGlow = spireActive ? 1.85 + 1.8 * spireProg + 3.4 * this.tunePulse - 0.65 * this.tuneMiss : 1.2;
+      const tuneGlow = 1.2 + this.tuneK * (0.65 + 1.8 * spireProg) + 3.4 * this.tunePulse - 0.65 * this.tuneMiss;
       const wantGlow = cutting ? 3.4 : Math.max(1.0, tuneGlow);
-      if (this.bladeGlow) this.bladeGlow.w += (wantGlow - this.bladeGlow.w) * Math.min(1, dt * 18);
+      if (this.bladeGlow) this.bladeGlow.w += (wantGlow - this.bladeGlow.w) * Math.min(1, dt * 14);
       const LIFE = 0.17;
       while (this.trailPts.length && (t - this.trailPts[0].at > LIFE || this.trailPts.length > this.trailN)) this.trailPts.shift();
       const n = this.trailPts.length;

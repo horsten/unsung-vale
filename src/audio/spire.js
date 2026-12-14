@@ -474,8 +474,46 @@ export function createSpirePlayer(audio) {
     }
   }
 
-  // Grand cathedral chord release when the last note opens the spire, bridging seamlessly into
-  // 'Victor Lux' (triumph.ogg, in C major / G) as the helices climb and the sky-beam ignites.
+  // 0.85s culmination bridge after the final ring is struck: the accumulated shaft chord
+  // surges upward in brightness and volume while shimmering harmonics race up the column to
+  // ignite the apex crystal.
+  function triggerAscend(spireId) {
+    if (!audio.ready || audio.ctx.state !== 'running') return;
+    ensureBuses();
+    const c = audio.ctx, now = c.currentTime;
+
+    if (session) {
+      stopWhisper(session, 0.015);
+      try {
+        session.droneFilter.frequency.cancelScheduledValues(now);
+        session.droneFilter.frequency.setTargetAtTime(7200, now, 0.24);
+        session.droneGain.gain.cancelScheduledValues(now);
+        session.droneGain.gain.setValueAtTime(Math.max(0.14, session.droneGain.gain.value), now);
+        session.droneGain.gain.linearRampToValueAtTime(0.36, now + 0.82);
+      } catch { /* ok */ }
+    }
+
+    // Rapid harmonic fuse racing up the spire faces toward the apex crystal (0.08s .. 0.72s).
+    const ladder = SPIRE_LADDERS[spireId] ?? SPIRE_LADDERS.petal;
+    const steps = Math.min(6, ladder.length);
+    for (let i = 0; i < steps; i++) {
+      const midi = ladder[ladder.length - steps + i];
+      const frac = i / Math.max(1, steps - 1);
+      strikePartialBurst(midiHz(midi < 48 ? midi + 12 : midi), {
+        delay: 0.08 + frac * 0.62,
+        volume: 0.11 + 0.06 * frac,
+        pan: (i % 2 ? 1 : -1) * (0.28 - 0.14 * frac),
+        attack: 0.018,
+        tau: 0.55,
+        wet: 0.74,
+        pure: true,
+      });
+    }
+  }
+
+  // Grand cathedral chord release when the fuse ignites the apex crystal and g._tune(s) opens
+  // the spire: accompanies the 3.2s helix climb to the sky-beam, crowns the apex at 3.2s, and
+  // sustains a warm C-major aura all the way across the 6.2s flight + 1.3s return into Victor Lux.
   function triggerFinale() {
     if (!audio.ready || audio.ctx.state !== 'running') return;
     ensureBuses();
@@ -486,32 +524,40 @@ export function createSpirePlayer(audio) {
       session = null;
       stopWhisper(s, 0.02);
       try {
+        // Hold warm cathedral body under the camera ascent, then cross-fade gradually over the
+        // entire 7.5s finale + return shot so there is never an abrupt drop before gameplay resumes.
         s.droneFilter.frequency.cancelScheduledValues(now);
-        s.droneFilter.frequency.setTargetAtTime(6400, now, 0.22);
+        s.droneFilter.frequency.setValueAtTime(Math.max(1800, s.droneFilter.frequency.value), now);
+        s.droneFilter.frequency.setTargetAtTime(4200, now, 0.35);
+        s.droneFilter.frequency.setTargetAtTime(1400, now + 3.4, 1.8);
+
+        const g0 = Math.max(0.24, s.droneGain.gain.value);
         s.droneGain.gain.cancelScheduledValues(now);
-        s.droneGain.gain.setValueAtTime(Math.max(0.12, s.droneGain.gain.value), now);
-        s.droneGain.gain.linearRampToValueAtTime(0.32, now + 0.45);
-        s.droneGain.gain.exponentialRampToValueAtTime(0.0008, now + 3.8);
-        s.droneGain.gain.linearRampToValueAtTime(0, now + 3.9);
+        s.droneGain.gain.setValueAtTime(g0, now);
+        s.droneGain.gain.linearRampToValueAtTime(0.30, now + 0.35);
+        s.droneGain.gain.exponentialRampToValueAtTime(0.15, now + 3.4);
+        s.droneGain.gain.exponentialRampToValueAtTime(0.045, now + 6.2);
+        s.droneGain.gain.exponentialRampToValueAtTime(0.002, now + 7.9);
+        s.droneGain.gain.linearRampToValueAtTime(0, now + 8.2);
       } catch { /* ok */ }
       setTimeout(() => {
         for (const o of s.oscs) { try { o.stop(); } catch { /* ok */ } }
         try { s.droneOut.disconnect(); s.droneWet?.disconnect(); } catch { /* ok */ }
-      }, 4100);
+      }, 8500);
     }
 
-    // Micro-rolled C-major / G-anchored cathedral tutti across stereo:
+    // Micro-rolled C-major / G-anchored cathedral tutti across stereo as the spire opens:
     // [C2, G2, C3, G3, E4, G4, D5, E5, G5]
     const RELEASE = [
-      [36, 0.20, 0.0, 1.55],
-      [43.02, 0.18, -0.25, 1.45],
-      [48, 0.20, 0.25, 1.45],
-      [55.02, 0.18, -0.45, 1.4],
-      [63.94, 0.19, 0.45, 1.4],
-      [67.02, 0.19, -0.3, 1.45],
-      [74.04, 0.16, 0.35, 1.35],
-      [75.94, 0.20, -0.2, 1.5],
-      [79.02, 0.21, 0.2, 1.6],
+      [36, 0.19, 0.0, 2.2],
+      [43.02, 0.17, -0.25, 2.1],
+      [48, 0.19, 0.25, 2.1],
+      [55.02, 0.17, -0.45, 2.0],
+      [63.94, 0.18, 0.45, 2.0],
+      [67.02, 0.18, -0.3, 2.05],
+      [74.04, 0.15, 0.35, 1.9],
+      [75.94, 0.19, -0.2, 2.1],
+      [79.02, 0.20, 0.2, 2.25],
     ];
     RELEASE.forEach(([midi, vol, pan, sus], i) => {
       strikePartialBurst(midiHz(midi), {
@@ -524,20 +570,29 @@ export function createSpirePlayer(audio) {
       });
     });
 
-    // Shimmering harmonic glints climbing with the four golden helix strands over the next 2.4s.
-    for (const [delay, midi, pan] of [
-      [0.65, 72, -0.35],
-      [1.15, 75.94, 0.35],
-      [1.70, 79.02, -0.25],
-      [2.30, 84, 0.15],
+    // Shimmering harmonic glints climbing in lockstep with Vfx.helix (0 -> 3.2s up the shaft),
+    // culminating in a bright C-major apex sky-beam coronation chord at t = 3.15s, followed by
+    // gentle high echoes at 4.4s and 5.6s as the camera orbits high above the restored court.
+    for (const [delay, midi, vol, tau, pan] of [
+      [0.70, 67.02, 0.10, 0.85, -0.38],
+      [1.35, 72, 0.11, 0.90, 0.38],
+      [2.00, 75.94, 0.115, 0.95, -0.32],
+      [2.60, 79.02, 0.125, 1.05, 0.30],
+      // t = 3.18s: helices reach the apex crystal and full sky-beam
+      [3.18, 72, 0.13, 1.45, -0.35],
+      [3.20, 79.02, 0.14, 1.50, 0.35],
+      [3.22, 84, 0.15, 1.60, 0.0],
+      // Gentle high cathedral echoes tapering through the upper vista into the return glide
+      [4.45, 79.02, 0.095, 1.35, -0.22],
+      [5.55, 75.94, 0.08, 1.40, 0.22],
     ]) {
       strikePartialBurst(midiHz(midi), {
         delay,
-        volume: 0.12,
+        volume: vol,
         pan,
-        attack: 0.035,
-        tau: 0.75,
-        wet: 0.84,
+        attack: 0.045,
+        tau,
+        wet: 0.85,
         pure: true,
       });
     }
@@ -567,10 +622,12 @@ export function createSpirePlayer(audio) {
         } else {
           strikeMiss(session, midi);
         }
+      } else if (d.phase === 'ascend') {
+        triggerAscend(id);
       } else if (d.phase === 'finale') {
         triggerFinale();
       } else if (d.phase === 'end') {
-        closeSession(0.45);
+        closeSession(0.8);
       }
     },
   };

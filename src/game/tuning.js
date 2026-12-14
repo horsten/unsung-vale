@@ -1,14 +1,15 @@
 // Tuning a spire. No longer a held key: the hero raises his blade to the spire and rings of
 // light close on its shaft, one after another, each higher than the last. Strike the note
 // (E, or the sword) as a ring meets the shaft and that part of the spire lights; miss and the
-// ring breaks and comes again. When the last note is struck the camera pulls back and rises
-// round the spire while it opens: the strands climb, the beam goes up, colour runs back out
-// over the land.
+// ring breaks and comes again. When the last note is struck, light races up the shaft to ignite
+// the apex crystal, and the camera pulls back and rises round the spire while it opens: the
+// strands climb, the beam goes up, colour runs back out over the land.
 import * as THREE from 'three';
 
 const ease = (t) => t * t * (3 - 2 * t), clamp01 = (x) => Math.max(0, Math.min(1, x));
 export const NOTE = [1, 9 / 8, 5 / 4, 4 / 3, 3 / 2, 5 / 3, 15 / 8, 2];
 const GOLD = [3.0, 2.2, 1.0];
+const ASCEND_DUR = 0.85;
 const _p = new THREE.Vector3(), _l = new THREE.Vector3(), _q = new THREE.Quaternion(), _d = new THREE.Vector3(), _r = new THREE.Vector3();
 
 export class Tuning {
@@ -16,7 +17,7 @@ export class Tuning {
 
   begin(s) {
     const g = this.g, p = g.player, cam = g.pipe.camera;
-    this.s = s; this.active = true; this.phase = 'approach'; this.t = 0; this.beat = 0; this.bt = -0.4; this.ring = false; this.humT = 0;
+    this.s = s; this.active = true; this.phase = 'approach'; this.t = 0; this.beat = 0; this.bt = -0.4; this.ring = false; this.humT = 0; this.apexCrowned = false;
     this.total = 4 + Math.min(4, Math.ceil(s.index / 2));  // four notes at the first spire, eight at the last
     this.base = Math.max(0.86, 1.25 - 0.06 * s.index);
     this.rhythm = s.index < 3 ? [1] : s.index < 6 ? [1, 0.74, 1, 0.74, 1.12] : [1, 0.7, 0.7, 1.1, 0.7, 1];
@@ -30,13 +31,16 @@ export class Tuning {
   }
 
   // The view for the notes: behind the hero and off to one side, looking up the shaft.
-  _beatView(outPos, outLook) {
+  _beatView(outPos, outLook, climb = 0) {
     const s = this.s, p = this.g.player.pos;
     _d.set(p.x - s.x, 0, p.z - s.z).normalize(); _r.set(_d.z, 0, -_d.x);
-    outPos.copy(p).addScaledVector(_d, 8.5).addScaledVector(_r, 3.4); outPos.y += 2.9;
+    outPos.copy(p).addScaledVector(_d, 8.5 + 1.8 * climb).addScaledVector(_r, 3.4 * (1 - 0.18 * climb));
+    outPos.y += 2.9 - 0.35 * climb;
     const floor = this.g.world.groundHeight(outPos.x, outPos.z) + 0.6; if (outPos.y < floor) outPos.y = floor;
-    // Hero low in the frame, the shaft rising through it; the view lifts with each note.
-    outLook.set(s.x, s.base + 3.2 + this.h * 0.2 * (this.beat / this.total), s.z);
+    // Hero low in the frame, the shaft rising through it; during `ascend`, tilt up to the apex crystal.
+    const beatLift = s.base + 3.2 + this.h * 0.2 * (this.beat / this.total);
+    const apexLook = (s.y ?? (s.base + this.h)) - 1.5;
+    outLook.set(s.x, beatLift + (apexLook - beatLift) * climb, s.z);
   }
   _set(pos, look, fov) {
     const cam = this.g.pipe.camera;
@@ -95,6 +99,28 @@ export class Tuning {
         else if (pressed && this.bt > 0.25) this._miss(y);
         else if (err > 0.24) this._miss(y);
       }
+    } else if (this.phase === 'ascend') {
+      // Culmination bridge (0.85s): hold the hero-and-spire framing while tilting up to watch
+      // the locked notes race as a golden fuse up the shaft into the apex crystal before eruption.
+      const u = clamp01(this.t / ASCEND_DUR), e = ease(u);
+      this._beatView(_p, _l, e);
+      this._set(_p, _l, (64 - 1.2 * this.total) + 4.5 * e);
+
+      const apexY = s.y ?? (s.base + this.h);
+      const fy = s.base + 1.4 + (apexY - s.base - 1.4) * e;
+      s.tuning = 1.5 + 0.35 * u;
+      s.power = Math.max(s.power, 0.76 + 0.24 * e);
+
+      // Streaked golden sparks spiralling up the shaft at the leading edge of the fuse.
+      const nSparks = Math.min(6, Math.max(2, Math.round(dt * 210)));
+      for (let k = 0; k < nSparks; k++) {
+        const an = this.t * 14 + k * 2.1 + Math.random() * 0.6, r = 1.15 + Math.random() * 0.55;
+        g.particles.spawn(s.x + Math.cos(an) * r, fy + (Math.random() - 0.5) * 0.8, s.z + Math.sin(an) * r, {
+          vel: [-Math.sin(an) * 3.5, 9 + Math.random() * 7, Math.cos(an) * 3.5],
+          life: 0.55 + Math.random() * 0.35, size: 0.072, color: [5.0, 3.8, 1.8], drag: 1.1, streak: 0.16,
+        });
+      }
+      if (this.t >= ASCEND_DUR) this._finale();
     } else if (this.phase === 'finale') {
       // Back and up, a slow quarter turn round the spire as it opens.
       const k = clamp01(this.t / 6.2), e = ease(k);
@@ -103,14 +129,61 @@ export class Tuning {
       const floor = g.world.groundHeight(_p.x, _p.z) + 1.5; if (_p.y < floor) _p.y = floor;
       _l.set(s.x, s.base + this.h * (0.35 + 0.3 * e), s.z);
       this._set(_p, _l, 56 + 6 * e);
-      if (this.t < 0.8) { const w = ease(this.t / 0.8); cam.position.lerpVectors(this.from.pos, _p, w); cam.quaternion.copy(_q.copy(this.from.quat).slerp(cam.quaternion, w)); }
-      // Motes pour up the shaft for as long as the view holds.
-      if (Math.random() < dt * 60) { const an = Math.random() * 6.283, r = 1.5 + Math.random() * 3; g.particles.spawn(s.x + Math.cos(an) * r, s.base + Math.random() * 2, s.z + Math.sin(an) * r, { vel: [-Math.cos(an) * 0.8, 7 + Math.random() * 9, -Math.sin(an) * 0.8], life: 1.6, size: 0.08, color: [3.2, 2.4, 1.1], drag: 0.5, streak: 0.06 }); }
+      if (this.t < 1.1) { const w = ease(this.t / 1.1); cam.position.lerpVectors(this.from.pos, _p, w); cam.quaternion.copy(_q.copy(this.from.quat).slerp(cam.quaternion, w)); }
+
+      // Track Vfx.helix as the four golden strands climb the shaft over the first 3.2s, shedding
+      // streaked sparks off their rising heads so the ritual's spark aesthetic flows into the beam.
+      if (this.t < 3.25) {
+        const hRise = clamp01(this.t / 3.2);
+        const hy = s.base + 0.8 + this.h * 1.02 * hRise;
+        const hRad = 3.2 * (1 - 0.65 * ease(clamp01(hRise / 0.45)));
+        if (Math.random() < dt * 95) {
+          const strand = Math.floor(Math.random() * 4);
+          const ph = strand * 1.5708 + hRise * 5.0 * 6.2832;
+          g.particles.spawn(s.x + Math.cos(ph) * hRad, hy, s.z + Math.sin(ph) * hRad, {
+            vel: [-Math.sin(ph) * 2.8, 6 + Math.random() * 6, Math.cos(ph) * 2.8],
+            life: 0.75 + Math.random() * 0.45, size: 0.075, color: [4.8, 3.6, 1.65], drag: 0.9, streak: 0.14,
+          });
+        }
+      }
+
+      // At t = 3.18s the climbing helices meet the apex crystal and full sky-beam: crown the top.
+      if (!this.apexCrowned && this.t >= 3.18) {
+        this.apexCrowned = true;
+        const ay = (s.y ?? (s.base + this.h)) + 0.4;
+        g.vfx.wave(s.x, ay, s.z, { kind: 1, r0: 0.6, r1: 12, life: 0.95, strength: 1.2, width: 0.08, color: [4.8, 3.7, 1.75] });
+        for (let i = 0; i < 30; i++) {
+          const an = (i / 30) * 6.283, sp = 2.2 + Math.random() * 3.8;
+          g.particles.spawn(s.x + Math.cos(an) * 0.9, ay, s.z + Math.sin(an) * 0.9, {
+            vel: [Math.cos(an) * sp, 11 + Math.random() * 14, Math.sin(an) * sp],
+            life: 1.1 + Math.random() * 0.6, size: 0.085, color: [5.2, 4.0, 1.9], drag: 0.55, streak: 0.18,
+          });
+        }
+        g.flash = Math.max(g.flash, 0.32);
+      }
+
+      // Motes pour up the shaft and taper smoothly toward the return glide rather than cutting off.
+      const moteRate = 60 * (1 - 0.55 * clamp01((this.t - 3.8) / 2.4));
+      if (Math.random() < dt * moteRate) {
+        const an = Math.random() * 6.283, r = 1.5 + Math.random() * 3;
+        g.particles.spawn(s.x + Math.cos(an) * r, s.base + Math.random() * 2.5, s.z + Math.sin(an) * r, {
+          vel: [-Math.cos(an) * 0.8, 7 + Math.random() * 9, -Math.sin(an) * 0.8],
+          life: 1.6, size: 0.08, color: [3.4, 2.5, 1.15], drag: 0.5, streak: 0.07,
+        });
+      }
       if (this.t >= 6.2) { this.phase = 'return'; this.t = 0; this.from = { pos: cam.position.clone(), quat: cam.quaternion.clone(), fov: cam.fov }; g.rig.snap(p); g.rig.yaw = p.yaw; g.rig.pitch = -0.16; }
     } else if (this.phase === 'return') {
       const k = ease(clamp01(this.t / 1.3));
       g.rig.update(0, p, { look: { x: 0, y: 0 }, zoom: 0 });
       cam.position.lerpVectors(this.from.pos, cam.position, k); cam.quaternion.copy(_q.copy(this.from.quat).slerp(cam.quaternion, k));
+      // Gentle residual motes drifting off the awakened dais as the camera settles behind the hero.
+      if (Math.random() < dt * 22 * (1 - k)) {
+        const an = Math.random() * 6.283, r = 1.6 + Math.random() * 2.8;
+        g.particles.spawn(s.x + Math.cos(an) * r, s.base + 0.5 + Math.random() * 2, s.z + Math.sin(an) * r, {
+          vel: [-Math.cos(an) * 0.4, 4 + Math.random() * 5, -Math.sin(an) * 0.4],
+          life: 1.4, size: 0.065, color: [3.2, 2.4, 1.1], drag: 0.5, streak: 0.05,
+        });
+      }
       if (this.t >= 1.3) { this.active = false; p.invulnerable = 0.5; g.emit('tuning', { phase: 'end', spireId: s.id }); }
     }
   }
@@ -153,7 +226,7 @@ export class Tuning {
     s.tuning = (this.beat / this.total) * 1.5; s.power = Math.max(s.power, 0.22 + 0.55 * (this.beat / this.total));
     g.emit('tuning', { phase: 'result', spireId: s.id, ok: true, perfect, beat: this.beat, total: this.total, pitch: NOTE[Math.min(NOTE.length - 1, this.beat - 1)] });
     this.ring = false; this.bt = -0.32;
-    if (this.beat >= this.total) this._finale();
+    if (this.beat >= this.total) this._beginAscend();
   }
 
   _miss(y) {
@@ -172,19 +245,40 @@ export class Tuning {
     this.ring = false; this.bt = -0.55;
   }
 
-  _finale() {
-    const g = this.g, s = this.s, cam = g.pipe.camera;
-    if (g.hero) { g.hero.tunePulse = 1.3; g.hero.tuneMiss = 0; }
-    // Every locked voice along the shaft fires upward in a rapid ladder into the apex crystal.
-    for (let i = 0; i < this.total; i++) {
-      g.vfx.wave(s.x, this._nodeY(i), s.z, {
-        r0: 1.4, r1: 8.0 + i * 0.9, life: 0.8, delay: i * 0.055,
-        strength: 1.1, width: 0.065, color: [4.4, 3.3, 1.55],
+  _beginAscend() {
+    const g = this.g, s = this.s;
+    this.phase = 'ascend'; this.t = 0;
+    if (g.hero) { g.hero.tunePulse = 1.25; g.hero.tuneMiss = 0; }
+    // Sequential golden rings climb every locked band up into the apex crystal over ASCEND_DUR.
+    const steps = this.total + 2, apexY = s.y ?? (s.base + this.h);
+    for (let i = 0; i < steps; i++) {
+      const frac = i / Math.max(1, steps - 1);
+      const wy = s.base + 1.4 + (apexY - s.base - 1.4) * frac;
+      g.vfx.wave(s.x, wy, s.z, {
+        r0: 1.35, r1: 6.5 + i * 0.75, life: 0.7, delay: frac * (ASCEND_DUR * 0.82),
+        strength: 0.95 + 0.25 * frac, width: 0.065, color: [4.4, 3.3, 1.55],
       });
     }
-    this.phase = 'finale'; this.t = 0;
+    g.emit('tuning', { phase: 'ascend', spireId: s.id });
+  }
+
+  _finale() {
+    const g = this.g, s = this.s, cam = g.pipe.camera;
+    this.phase = 'finale'; this.t = 0; this.apexCrowned = false;
     this.from = { pos: cam.position.clone(), quat: cam.quaternion.clone(), fov: cam.fov };
     this.a0 = Math.atan2(cam.position.x - s.x, cam.position.z - s.z);
+
+    // Apex crystal ignition starburst as the ascending shaft fuse reaches the top of the spire.
+    const ay = s.y ?? (s.base + this.h);
+    g.vfx.wave(s.x, ay, s.z, { kind: 1, r0: 0.5, r1: 14, life: 1.0, strength: 1.4, width: 0.075, color: [5.0, 3.8, 1.8] });
+    for (let k = 0; k < 38; k++) {
+      const a = Math.random() * 6.283, e = (Math.random() - 0.3) * 1.5, sp = 5 + Math.random() * 9;
+      g.particles.spawn(s.x + Math.cos(a) * 0.8, ay, s.z + Math.sin(a) * 0.8, {
+        vel: [Math.cos(a) * Math.cos(e) * sp, Math.sin(e) * sp + 4, Math.sin(a) * Math.cos(e) * sp],
+        life: 1.1 + Math.random() * 0.6, size: 0.09, color: [5.2, 4.0, 1.85], gravity: 3.5, drag: 1.1, streak: 0.16,
+      });
+    }
+
     g._tune(s);                                   // the rules and the great effects: rings, strands, beam, colour
     g.emit('tuning', { phase: 'finale', spireId: s.id });
   }

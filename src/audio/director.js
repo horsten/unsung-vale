@@ -149,10 +149,10 @@ export function connectAudio(audio, game, ui, falls) {
     right.set(1, 0, 0).applyQuaternion(c.quaternion);
     const here = game.state === 'home' ? cam : p.pos;
 
-    // How deep inside a silenced zone we are.
+    // How deep inside a silenced zone we are (once a spire sings, its silence lifts immediately).
     let mute = 0;
     for (const s of game.spires) {
-      if (s.zone.w <= 0) continue;
+      if (s.tuned || s.zone.w <= 0) continue;
       const d = Math.hypot(here.x - s.x, here.z - s.z);
       mute = Math.max(mute, s.zone.w * Math.min(1, Math.max(0, (s.zone.z - d) / 10)));
     }
