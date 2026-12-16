@@ -306,6 +306,7 @@ export class Quests {
     this.state[q.id].s = 'done';
     if (this.tracked === q.id) this.tracked = null;
     g.grant(q.reward);
+    g.raiseStanding(g.people.get(q.giver).def.site);
     g.emit('quest', { phase: 'done', title: q.title, reward: q.reward });
   }
 

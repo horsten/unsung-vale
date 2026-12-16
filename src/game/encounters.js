@@ -116,6 +116,7 @@ export class Encounters {
     if (!won) { g.emit('recall', { phase: 'lost', name: e.name }); return; }
     const first = !(g.echoes ??= []).includes(e.id), xp = Math.round((120 + 45 * e.tier) * (first ? 1 : 0.4));
     if (first) g.echoes.push(e.id);
+    if (first) g.raiseStanding(e.s.id);
     g.xp += xp; g.emit('xp', { amount: xp, total: g.xp });
     g.rest();
     for (const [dl, r] of [[0, 10], [0.3, 16]]) g.vfx.wave(e.s.x, e.s.base + 0.1, e.s.z, { r0: 1, r1: r, life: 1.2, strength: 1.0, width: 0.05, color: [3.2, 2.3, 1.0], delay: dl });
