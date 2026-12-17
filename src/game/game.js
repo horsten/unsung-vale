@@ -22,12 +22,13 @@ import { Bells } from './bells.js';
 import { Reliquaries } from './reliquaries.js';
 import { Wildlife } from '../world/wildlife.js';
 import { Chimes } from './chimes.js';
+import { Cows } from './cows.js';
 import { Geodes } from './geodes.js';
 import { POOLS } from '../world/layout.js';
 
 // What each spire teaches when it is tuned.
 // Dyes for the cape. Each is earned by seeing one thing through to its end; red is his own.
-// [name, colour of the cloth, what earns it, the test]
+// [name, colour of the cloth, what earns it, the test, secret?]
 export const DYES = {
   red: ['Dawn red', [0.3, 0.028, 0.04], 'His own', () => true],
   teal: ['Lake teal', [0.02, 0.15, 0.17], 'Win every trial', (g) => g.trials.doneCount >= g.trials.list.length],
@@ -35,6 +36,7 @@ export const DYES = {
   white: ['Choir white', [0.56, 0.54, 0.5], 'Find sixty lost notes', (g) => g.notes.count >= 60],
   green: ['Orchard green', [0.06, 0.17, 0.05], 'Do everything asked of you', (g) => g.quests.doneCount >= g.quests.total],
   violet: ['Echo violet', [0.13, 0.05, 0.26], 'Answer an echo at every court', (g) => (g.echoes ?? []).length >= g.spires.length],
+  cow: ['Cow Slayer!', [0.62, 0.6, 0.56], 'Cull fifty cows in the Aurel pasture', (g) => !!g.cowCape, true],
 };
 
 const _pushO = new THREE.Vector3(), _pushD = new THREE.Vector3();
@@ -162,15 +164,17 @@ export class Game {
     this.player.aimAssist = (dx, dz, reach = 5.5) => {
       const p = this.player.pos;
       let best = null, bs = 1e9;
-      for (const e of this.enemies.list) {
-        if (!e.alive || e.state === 'dormant' || Math.abs(e.pos.y - p.y) > (reach > 6 ? 30 : 3)) continue;
+      const consider = (e) => {
+        if (!e.alive || e.state === 'dormant' || Math.abs(e.pos.y - p.y) > (reach > 6 ? 30 : 3)) return;
         const ex = e.pos.x - p.x, ez = e.pos.z - p.z, d = Math.hypot(ex, ez);
-        if (d > reach + e.def.radius || d < 1e-3) continue;
+        if (d > reach + e.def.radius || d < 1e-3) return;
         const dot = (ex * dx + ez * dz) / d;
-        if (dot < (reach > 6 ? -0.3 : 0.2)) continue;
+        if (dot < (reach > 6 ? -0.3 : 0.2)) return;
         const s = d * (1.5 - dot);
         if (s < bs) { bs = s; best = e; }
-      }
+      };
+      for (const e of this.enemies.list) consider(e);
+      if (this.cows?.active) for (const c of this.cows.list) consider(c);
       return best;
     };
     this.particles = new Particles(pipe, 1600);
@@ -218,6 +222,7 @@ export class Game {
     this.on((type, d) => { if (type === 'player' && d.type === 'step' && d.sprint && !this.cine) this._dust(3, 1.2, 2.2); });
     this.people = new People(this, pipe);
     this.trials = new Trials(this, pipe);
+    this.cows = new Cows(this, pipe);
     this.geodes = new Geodes(this, pipe);
     this.quests = new Quests(this, pipe);
     this._skills(); this._charms();
@@ -296,7 +301,7 @@ export class Game {
   }
 
   // The side goal the interface shows: a trial under way, else the nearest quest.
-  tracker() { return this.trials.tracker() ?? this.encounters.tracker() ?? this.quests.tracker(); }
+  tracker() { return this.cows?.tracker() ?? this.trials.tracker() ?? this.encounters.tracker() ?? this.quests.tracker(); }
   placeName(id) { return NAMES[id] ?? id; }
 
   // A place of rest (a tuned spire, a bell rung, a pylon reached): the refrains come back.
@@ -435,7 +440,7 @@ export class Game {
 
   save() {
     if (this.cine) return;        // the film must never overwrite a player's progress
-    try { localStorage.setItem(SAVE_KEY, JSON.stringify({ tuned: this.spires.filter((s) => s.tuned).map((s) => s.id), checkpoint: this.checkpoint, ended: this.ended, intro: !!this.introSeen, said: this.storySaid ?? [], notes: this.notesTaken ?? [], xp: this.xp, wild: this.wildDone, up: this.player.up, bought: this.bought, quests: this.quests?.dump() ?? this.questSave ?? {}, tracked: this.quests ? this.quests.tracked : (this.questTracked ?? null), met: this.metPeople ?? [], map: !!this.hasMap, seen: this.seenPlaces ?? [], trials: this.trialsDone ?? [], bells: this.bellsRung ?? {}, outro: !!this.outroSeen, elites: this.elitesDown ?? [], charms: this.charmsFound ?? [], worn: this.charmsWorn ?? [], slain: this.slain ?? {}, echoes: this.echoes ?? [], cape: this.cape ?? 'red', falls: this.falls ?? 0, chimes: this.chimesDone ?? [], geodes: this.geodesBroken ?? [], waves: this.encounters?.reached ?? {}, standing: this.standing ?? {}, standingPaid: this.standingPaid ?? [], time: Math.round(this.playTime ?? 0) })); } catch { /* storage may be unavailable */ }
+    try { localStorage.setItem(SAVE_KEY, JSON.stringify({ tuned: this.spires.filter((s) => s.tuned).map((s) => s.id), checkpoint: this.checkpoint, ended: this.ended, intro: !!this.introSeen, said: this.storySaid ?? [], notes: this.notesTaken ?? [], xp: this.xp, wild: this.wildDone, up: this.player.up, bought: this.bought, quests: this.quests?.dump() ?? this.questSave ?? {}, tracked: this.quests ? this.quests.tracked : (this.questTracked ?? null), met: this.metPeople ?? [], map: !!this.hasMap, seen: this.seenPlaces ?? [], trials: this.trialsDone ?? [], bells: this.bellsRung ?? {}, outro: !!this.outroSeen, elites: this.elitesDown ?? [], charms: this.charmsFound ?? [], worn: this.charmsWorn ?? [], slain: this.slain ?? {}, echoes: this.echoes ?? [], cape: this.cape ?? 'red', cowCape: !!this.cowCape, falls: this.falls ?? 0, chimes: this.chimesDone ?? [], geodes: this.geodesBroken ?? [], waves: this.encounters?.reached ?? {}, standing: this.standing ?? {}, standingPaid: this.standingPaid ?? [], time: Math.round(this.playTime ?? 0) })); } catch { /* storage may be unavailable */ }
   }
   load() {
     this.checkpoint = { ...this.sites.spawn };
@@ -445,7 +450,7 @@ export class Game {
       for (const s of this.spires) if (d.tuned?.includes(s.id)) { s.tuned = true; s.power = 1; s.zoneR = 0; s.zone.w = 0; s.crystal.material.uniforms.uPower.value = 1; s.beam.material.uniforms.uPower.value = 1; }
       if (d.checkpoint) this.checkpoint = d.checkpoint;
       this.xp = d.xp ?? 0; this.wildDone = d.wild ?? []; this.bought = d.bought ?? 0;
-      Object.assign(this.player.up, d.up ?? {}); this.questSave = d.quests ?? {}; this.questTracked = d.tracked ?? null; this.metPeople = d.met ?? []; this.hasMap = !!d.map; this.seenPlaces = d.seen ?? []; this.trialsDone = d.trials ?? []; this.playTime = d.time ?? 0; this.bellsRung = d.bells ?? {}; this.outroSeen = !!d.outro; this.elitesDown = d.elites ?? []; this.charmsFound = d.charms ?? []; this.charmsWorn = d.worn ?? []; this.slain = d.slain ?? {}; this.echoes = d.echoes ?? []; this.cape = d.cape ?? 'red'; this.falls = d.falls ?? 0; this.chimesDone = d.chimes ?? []; this.geodesBroken = d.geodes ?? []; this.standing = d.standing ?? {}; this.standingPaid = d.standingPaid ?? []; if (this.encounters) this.encounters.reached = d.waves ?? {};
+      Object.assign(this.player.up, d.up ?? {}); this.questSave = d.quests ?? {}; this.questTracked = d.tracked ?? null; this.metPeople = d.met ?? []; this.hasMap = !!d.map; this.seenPlaces = d.seen ?? []; this.trialsDone = d.trials ?? []; this.playTime = d.time ?? 0; this.bellsRung = d.bells ?? {}; this.outroSeen = !!d.outro; this.elitesDown = d.elites ?? []; this.charmsFound = d.charms ?? []; this.charmsWorn = d.worn ?? []; this.slain = d.slain ?? {}; this.echoes = d.echoes ?? []; this.cape = d.cape ?? 'red'; this.cowCape = !!d.cowCape; this.falls = d.falls ?? 0; this.chimesDone = d.chimes ?? []; this.geodesBroken = d.geodes ?? []; this.standing = d.standing ?? {}; this.standingPaid = d.standingPaid ?? []; if (this.encounters) this.encounters.reached = d.waves ?? {};
       this.ended = !!d.ended; this.introSeen = !!d.intro || !!d.tuned?.length; this.storySaid = d.said ?? []; this.notesTaken = d.notes ?? [];
       if (this.spires[1].tuned) { this.bridgeOpen = true; this.bridgeProgress = 1; }
       // A journey that ended when the Vale had three spires goes on now that it has eight.
@@ -514,6 +519,7 @@ export class Game {
     if (this.people?.talk) { this.people.talk = null; this.player.invulnerable = 0; this.emit('dialogue', { phase: 'close' }); }
     this.encounters?._endEcho(false);
     if (this.trials?.run) this.trials._end(false);
+    this.cows?.stop(false);
     const tu = this.tuning;
     if (tu?.active && tu.phase !== 'finale' && tu.phase !== 'return') {
       if (!tu.s.tuned) { tu.s.tuning = 0; tu.s.power = 0; }
@@ -574,7 +580,7 @@ export class Game {
       this.particles.update(realDt); this.vfx.update(realDt);
       this.notes.update(realDt, false);
       this.strings.update(realDt, false);
-      this.quests.update(realDt, false); this.people.update(realDt, false); this.trials.update(realDt, false); this.bells.update(realDt, false); this.reliquaries.update(realDt, false); this.chimes.update(realDt, false); this.geodes.update(realDt, false); this.wildlife.update(realDt);
+      this.quests.update(realDt, false); this.people.update(realDt, false); this.trials.update(realDt, false); this.cows.update(realDt, false); this.bells.update(realDt, false); this.reliquaries.update(realDt, false); this.chimes.update(realDt, false); this.geodes.update(realDt, false); this.wildlife.update(realDt);
       this._animateWorld(realDt);
       this.enemies.update(0, this.player, this.time);
       this.hero?.update(realDt, this.player, this);
@@ -620,6 +626,7 @@ export class Game {
     this.strings.update(dt, !this.cine && !busy);
     this.quests.update(dt, !this.cine && !busy);
     this.trials.update(dt, !this.cine && !busy);
+    this.cows.update(dt, !this.cine && !busy);
     this.bells.update(dt, !this.cine && !busy);
     this.reliquaries.update(dt, !this.cine && !busy);
     this.chimes.update(dt, !this.cine && !busy);
@@ -687,18 +694,21 @@ export class Game {
 
   _lockOn() {
     const p = this.player;
-    if (p.lockTarget && (!p.lockTarget.alive || !this.enemies.list.includes(p.lockTarget) || p.lockTarget.pos.distanceTo(p.pos) > 34)) { p.lockTarget = null; this.emit('lock', { target: null }); }
+    const held = p.lockTarget && p.lockTarget.alive && (this.enemies.list.includes(p.lockTarget) || (this.cows?.active && this.cows.list.includes(p.lockTarget)));
+    if (p.lockTarget && (!held || p.lockTarget.pos.distanceTo(p.pos) > 34)) { p.lockTarget = null; this.emit('lock', { target: null }); }
     if (!this.input.pressed.has('lock')) return;
     if (p.lockTarget) { p.lockTarget = null; this.emit('lock', { target: null }); return; }
     let best = null, bs = 1e9;
     const f = new THREE.Vector3(Math.sin(this.rig.yaw), 0, Math.cos(this.rig.yaw));
-    for (const e of this.enemies.list) {
-      if (!e.alive || e.state === 'dormant') continue;
+    const consider = (e) => {
+      if (!e.alive || e.state === 'dormant') return;
       const d = e.pos.clone().sub(p.pos); const dist = d.length();
-      if (dist > 30) continue;
+      if (dist > 30) return;
       const score = dist * (1.6 - d.normalize().dot(f));
       if (score < bs) { bs = score; best = e; }
-    }
+    };
+    for (const e of this.enemies.list) consider(e);
+    if (this.cows?.active) for (const c of this.cows.list) consider(c);
     p.lockTarget = best;
     this.emit('lock', { target: best });
   }
@@ -744,6 +754,23 @@ export class Game {
         if (heavy) this.vfx.wave(e.pos.x, e.pos.y + 0.08, e.pos.z, { r0: 0.4, r1: 4.5, life: 0.45, strength: 0.8, width: 0.1, color: [2.6, 1.9, 0.9] });
         this.emit('hit', { heavy, enemy: e });
       } else p.noteHit(false);
+    }
+    if (this.cows?.active) {
+      const heavy = p.comboStep >= 2;
+      for (const cw of this.cows.list) {
+        if (!cw.alive || p.hitDone.has(cw)) continue;
+        const d = cw.pos.clone().sub(p.pos); const dy = d.y; d.y = 0;
+        const dist = d.length() - cw.def.radius;
+        if (dist > a.reach || Math.abs(dy) > 2.5 + cw.def.core) continue;
+        if (dist > 0.6 && d.normalize().dot(f) < Math.cos(a.arc / 2 + 0.25)) continue;
+        p.hitDone.add(cw);
+        if (this.cows.hit(cw, a.dmg * p.power * (1 + 0.08 * this.cadenceLevel), p.pos, heavy)) {
+          p.noteHit(true);
+          this.hitStop = Math.max(this.hitStop, heavy ? 0.075 : 0.04);
+          this.rig.addShake(heavy ? 0.34 : 0.18);
+          this.emit('hit', { heavy, enemy: cw, cow: true });
+        }
+      }
     }
   }
 
@@ -859,6 +886,13 @@ export class Game {
         const d = en.pos.distanceTo(p.pos) - en.def.radius;
         if (d < P.radius) { plungeLanded = true; this.enemies.hit(en, Math.round((P.dmg + Math.min(40, e.height * 3)) * p.power * (1 - 0.5 * Math.max(0, d) / P.radius)), p.pos, true); }
       }
+      if (this.cows?.active) {
+        for (const cw of this.cows.list) {
+          if (!cw.alive || Math.abs(cw.pos.y - p.pos.y) > 3) continue;
+          const d = cw.pos.distanceTo(p.pos) - cw.def.radius;
+          if (d < P.radius) { plungeLanded = true; this.cows.hit(cw, Math.round((P.dmg + Math.min(40, e.height * 3)) * p.power * (1 - 0.5 * Math.max(0, d) / P.radius)), p.pos, true); }
+        }
+      }
       if (plungeLanded) p.noteHit(true); else if (!this.cine) p.whiff(TUNE.plunge.missCost);
       this.vfx.wave(x, y, z, { r0: 0.4, r1: P.radius * 1.5, life: 0.6, strength: 1.6 * power, width: 0.08, color: [3.2, 2.3, 1.0] });
       this.vfx.wave(x, y, z, { r0: 0.4, r1: P.radius * 1.05, life: 0.7, strength: 1.0 * power, width: 0.1, color: [2.0, 1.5, 0.7], delay: 0.1 });
@@ -917,6 +951,7 @@ export class Game {
       this.vfx.wave(p.pos.x, p.pos.y + 0.08, p.pos.z, { r0: 0.5, r1: PR * 0.9, life: 0.7, strength: 0.7, width: 0.09, color: [2.5, 1.8, 0.8], delay: 0.14 });
       this.flash = Math.max(this.flash, 0.35);
       for (const en of this.enemies.list) if (en.alive && en.state !== 'dormant' && en.pos.distanceTo(p.pos) < PR) { this.enemies.hit(en, Math.round((surge ? 30 : 12) * p.power), p.pos, true); }
+      if (this.cows?.active) for (const cw of this.cows.list) if (cw.alive && cw.pos.distanceTo(p.pos) < PR) this.cows.hit(cw, Math.round((surge ? 30 : 12) * p.power), p.pos, true);
       this.rig.addShake(0.4);
     }
     this.emit('player', e);
@@ -1132,7 +1167,8 @@ export class Game {
       }
     }
     // The cape takes the dye he has chosen; in the film it is always his own red.
-    { const m = this.hero?.mats?.cape, c = DYES[this.cine ? 'red' : this.cape ?? 'red']?.[1] ?? DYES.red[1]; if (m) { const a = m.uniforms.uAlbedo.value, k = Math.min(1, dt * 4); a.x += (c[0] - a.x) * k; a.y += (c[1] - a.y) * k; a.z += (c[2] - a.z) * k; } }
+    { const dyeId = this.cine ? 'red' : this.cape ?? 'red', m = this.hero?.mats?.cape, c = DYES[dyeId]?.[1] ?? DYES.red[1], polka = dyeId === 'cow' ? 1 : 0;
+      if (m) { const a = m.uniforms.uAlbedo.value, k = Math.min(1, dt * 4); a.x += (c[0] - a.x) * k; a.y += (c[1] - a.y) * k; a.z += (c[2] - a.z) * k; if (m.uniforms.uPolka) m.uniforms.uPolka.value += (polka - m.uniforms.uPolka.value) * k; } }
     this.flash *= Math.exp(-dt * 3.2);
     this.pipe.exposure = this.baseExposure * (1 + 0.16 * this.flash * (this.flashScale ?? 1));
     for (const s of this.spires) {

@@ -36,6 +36,8 @@ const LINES = [
   'Whoever rang the three in one breath could ask a wish of the wind. It mostly said no.',
 ];
 const PITCH = [0.75, 1.0, 1.335], SIZE = [1.0, 0.8, 0.62];
+// Secret Cow Level sequence on the Aurel chimes (once Aurel sings & chimes are solved): S-M-L-S-M-L-L-L-S.
+const COW_SEQ = [2, 1, 0, 2, 1, 0, 0, 0, 2];
 
 export class Chimes {
   constructor(game, pipe) {
@@ -80,6 +82,28 @@ export class Chimes {
     if (c.done) {
       b.flare = Math.max(b.flare ?? 0, 0.55);
       for (const q of c.bells) if (q !== b) q.swing = Math.max(q.swing, 0.2);
+      const canCow = c.id === 'aurel' && !g.cine && !g.cows?.active && g.spires?.find((s) => s.id === 'aurel')?.tuned;
+      if (canCow) {
+        const step = c.cowStep ?? 0;
+        if (b.voice === COW_SEQ[step]) {
+          c.cowStep = step + 1;
+          if (c.cowStep >= 3) {
+            b.flare = Math.max(b.flare ?? 0, 0.85);
+            g.vfx.wave(b.x, c.y + 1.9, b.z, { kind: 1, r0: 0.15, r1: 1.8 + 0.4 * (2 - b.voice), life: 0.55, strength: 1.0, width: 0.09, color: [3.6, 2.5, 1.3] });
+            g.particles.burst(b.x, c.y + 1.8, b.z, 14, { speed: 3.1, life: 0.65, size: 0.05, color: [4.4, 3.3, 2.0], gravity: 2.0, drag: 1.4, streak: 0.09 });
+            g.emit('cow', { phase: 'chimeMoo', id: c.id, voice: b.voice, step: c.cowStep, pos: b, y: c.y + 2.1 });
+            if (c.cowStep >= COW_SEQ.length) {
+              c.cowStep = 0;
+              g.cows?.begin();
+            }
+            return;
+          }
+        } else {
+          c.cowStep = 0;
+        }
+      } else if (c.id === 'aurel') {
+        c.cowStep = 0;
+      }
       g.vfx.wave(b.x, c.y + 1.9, b.z, { kind: 1, r0: 0.15, r1: 1.6 + 0.5 * (2 - b.voice), life: 0.5, strength: 0.9, width: 0.08, color: [3.4, 2.5, 1.1] });
       g.particles.burst(b.x, c.y + 1.8, b.z, 10, { speed: 2.8, life: 0.6, size: 0.045, color: [4.2, 3.1, 1.4], gravity: 2.2, drag: 1.5, streak: 0.09 });
       g.emit('chime', { phase: 'ring', id: c.id, n: c.n, voice: b.voice, solved: true, pos: b, y: c.y + 2.1, bells: c.bells, pitch: PITCH[b.voice] });
