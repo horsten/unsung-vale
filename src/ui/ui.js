@@ -29,7 +29,7 @@ const GUIDE = [
   ]],
   ['Staying alive', [
     ['The refrain', 'R hums the note you carry and it mends you. A few to a journey; they return at spires, bells, pylons and with lost notes.'],
-    ['Dodge roll', 'Ctrl or C. For a moment in the middle of it nothing can touch you.'],
+    ['Dodge roll', 'Ctrl or C. For a moment in the middle of it nothing can touch you, and slipping a blow spends far less breath than rolling clear.'],
     ['Wards', 'A chorister throws a ward over one of its own. Break the singer and the ward goes with it.'],
     ['The toll', 'A Toller sends a ring out along the ground. Jump it, or roll through it as it reaches you.'],
     ['The Shade', 'It lets go of its shape and takes it up again at your back. When it vanishes, roll.'],

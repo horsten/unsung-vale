@@ -6,8 +6,8 @@ export const TUNE = {
   radius: 0.36, height: 1.82,
   walk: 1.7, run: 5.2, sprint: 7.8, accel: 26, airAccel: 9, turn: 12,
   gravity: 23, jump: 7.6, coyote: 0.12, buffer: 0.14,
-  rollTime: 0.62, rollSpeed: 9.4, rollCost: 22, rollIFrames: [0.06, 0.44],
-  staminaMax: 100, staminaRegen: 26, staminaDelay: 0.7, sprintCost: 0, jumpCost: 6,
+  rollTime: 0.62, rollSpeed: 9.4, rollCost: 15, evadeRefund: 9, rollIFrames: [0.06, 0.44],
+  staminaMax: 100, staminaRegen: 26, staminaDelay: 0.7, sprintCost: 0, jumpCost: 10,
   healthMax: 100,
   // Light combo steps: duration, active window, damage, lunge, breath on hit, extra breath on miss.
   combo: [
@@ -77,11 +77,19 @@ export class Player {
   get facing() { return _v.set(Math.sin(this.yaw), 0, Math.cos(this.yaw)); }
   emit(type, data) { this.events.push({ type, ...data }); }
 
-  setState(s) { this.state = s; this.stateTime = 0; }
+  setState(s) { this.state = s; this.stateTime = 0; if (s === 'roll') this.rollEvaded = false; }
 
   damage(amount, from) {
     if (this.state === 'dead' || this.invulnerable > 0) return false;
-    if (this.state === 'roll' && this.stateTime > TUNE.rollIFrames[0] && this.stateTime < TUNE.rollIFrames[1]) { this.emit('evade'); return false; }
+    if (this.state === 'roll' && this.stateTime > TUNE.rollIFrames[0] && this.stateTime < TUNE.rollIFrames[1]) {
+      if (!this.rollEvaded) {
+        this.rollEvaded = true;
+        this.stamina = Math.min(this.staminaMax, this.stamina + TUNE.evadeRefund);
+        this.staminaWait = Math.min(this.staminaWait, TUNE.staminaDelay * 0.65);
+      }
+      this.emit('evade');
+      return false;
+    }
     this.health = Math.max(0, this.health - amount);
     // Second wind: once in a life, a blow that should have ended him does not.
     if (this.health <= 0 && this.skills.has('wind') && !this.windUsed) { this.windUsed = true; this.health = Math.round(this.healthMax * 0.3); this.invulnerable = 1.6; this.sinceHurt = 0; this.emit('wind'); return true; }
@@ -140,7 +148,8 @@ export class Player {
   get attackActive() { return this.state === 'attack' && this.attack && this.stateTime >= this.attack.hit[0] && this.stateTime <= this.attack.hit[1]; }
 
   _tickStamina(dt) {
-    if (this.sprinting || this.swimFast) {
+    const airborne = this.state !== 'swim' && this.state !== 'ride' && !this.grounded && this.coyote <= 0;
+    if (this.sprinting || this.swimFast || airborne) {
       this.staminaWait = Math.max(this.staminaWait, 0.18);
       return;
     }
