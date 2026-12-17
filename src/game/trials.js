@@ -127,7 +127,7 @@ export class Trials {
       g.trialsDone = this.list.filter((q) => q.done).map((q) => q.def.id);
       for (const [dl, rr] of [[0, 16], [0.25, 11]]) g.vfx.wave(t.x, t.y + 0.1, t.z, { r0: 1, r1: rr, life: 1.2, strength: 1.4, width: 0.06, color: [3.2, 2.3, 1.0], delay: dl });
       g.flash = Math.max(g.flash, 0.5);
-      if (first) g.grant(t.def.reward); else g.grant({ xp: Math.round(t.def.reward.xp * 0.25) });
+      if (first) g.grant(t.def.reward);
       g.emit('trial', { phase: 'done', name: t.def.name, first, reward: first ? t.def.reward : null, time: r.time });
     } else g.emit('trial', { phase: 'fail', name: t.def.name });
     g.save();
