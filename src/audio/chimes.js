@@ -503,22 +503,7 @@ export function createChimePlayer(audio) {
         });
 
         const bells = d.bells ?? [];
-        if (d.solved) {
-          for (const b of bells) {
-            if (b.voice === voiceIdx) continue;
-            const bSp = spatialFor(b, d.y, cam, right);
-            ringVoice(midiHz(court.voices[b.voice]), {
-              standId,
-              sympathetic: true,
-              volume: 0.09,
-              sustain: 0.85,
-              delay: 0.035 + Math.abs(b.voice - voiceIdx) * 0.02,
-              atten: bSp.atten,
-              pan: bSp.pan,
-              wet: Math.min(0.8, bSp.wet + 0.08),
-            });
-          }
-        } else if (d.right && (d.step ?? 0) >= 2) {
+        if (!d.solved && d.right && (d.step ?? 0) >= 2) {
           for (const b of bells) {
             if (b.voice >= voiceIdx) continue;
             const bSp = spatialFor(b, d.y, cam, right);
