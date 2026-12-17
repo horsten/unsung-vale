@@ -1,7 +1,8 @@
 // The Secret Cow Level: a whimsical pasture hidden on the western meadow of the Aurel Court.
 // Once the Aurel spire sings and its field chimes have been set right, ringing S-M-L-S-M-L-L-L-S
-// calls forth a herd of large passive brown cattle across the western meadow for two minutes.
-// Culling twenty-five in a single run unlocks the previously hidden 'Cow Slayer!' polka-dot cape.
+// calls forth a herd of large passive brown cattle across the western meadow for three minutes,
+// with fresh cattle reinforcing nearby every thirty seconds. Culling fifty in a single run unlocks
+// the previously hidden 'Cow Slayer!' polka-dot cape.
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { COMMON, SKYMAP } from '../engine/glsl.js';
@@ -11,7 +12,7 @@ import { TERRAIN_SAMPLING } from '../world/terrain.js';
 import { POOLS } from '../world/layout.js';
 
 // Western meadow of the Aurel mesa (matching the highlighted oval west of the Aurel Court spire).
-export const PASTURE = { cx: -55, cz: 560, rx: 158, rz: 228, goal: 25, duration: 120, count: 180 };
+export const PASTURE = { cx: -55, cz: 560, rx: 158, rz: 228, goal: 50, duration: 180, count: 180, waveEvery: 30, waveCount: 50, max: 380 };
 
 // Part tags baked into aPart.w so a single instanced draw animates legs, grazing head, and tail:
 //   0: barrel torso / udder / rump
@@ -209,8 +210,9 @@ export class Cows {
     this.left = 0;
     this.slain = 0;
     this.goal = PASTURE.goal;
-    this.max = PASTURE.count;
+    this.max = PASTURE.max ?? PASTURE.count;
     this.mooTimer = 2.5;
+    this.waveTimer = PASTURE.waveEvery;
 
     const geo = buildCowGeometry();
     this.stateAttr = new THREE.InstancedBufferAttribute(new Float32Array(this.max * 4), 4);
@@ -260,14 +262,93 @@ export class Cows {
     return true;
   }
 
+  _addCow(x, z) {
+    const g = this.g, y = g.world.groundHeight(x, z);
+    const seed = Math.random();
+    const scale = 1.12 + seed * 0.24;   // large full-grown brown cows!
+    const hpMax = 30;
+    const cow = {
+      isCow: true,
+      alive: true,
+      state: 'roam',
+      pos: new THREE.Vector3(x, y, z),
+      yaw: Math.random() * 6.283,
+      wantYaw: Math.random() * 6.283,
+      speed: 0,
+      cruise: 0.85 + Math.random() * 0.55,
+      timer: 1 + Math.random() * 5,
+      grazing: Math.random() < 0.35,
+      phase: Math.random() * 6.283,
+      gait: 0,
+      flash: 0,
+      spawnK: 0.01,
+      deathT: 0,
+      fallSide: Math.random() < 0.5 ? -1 : 1,
+      coat: Math.random(),
+      seed,
+      scale,
+      hp: hpMax,
+      def: { name: 'Aurel Cow', hp: hpMax, radius: 0.95 * scale, core: 1.05 * scale },
+      get center() { return new THREE.Vector3(this.pos.x, this.pos.y + this.def.core, this.pos.z); },
+    };
+    this.list.push(cow);
+    if (Math.hypot(x - g.player.pos.x, z - g.player.pos.z) < 95) {
+      g.vfx.wave(x, y + 0.08, z, { r0: 0.3, r1: 2.8, life: 0.7, strength: 0.8, width: 0.08, color: [3.2, 2.3, 1.0] });
+    }
+    return cow;
+  }
+
+  // Every thirty seconds, reinforce the pasture with fresh cattle clustered near the hero so
+  // there is always a dense herd close at hand.
+  _spawnWave(want = PASTURE.waveCount) {
+    const g = this.g, p = g.player;
+    const budget = Math.min(want, this.max - this.list.length);
+    if (budget <= 0) return 0;
+
+    // Anchor around the hero if he is out on the pasture, otherwise pull toward the nearest valid grass.
+    let ax = p.pos.x, az = p.pos.z;
+    if (!this._validSpot(ax, az, 6)) {
+      const chime = g.chimes?.list?.find((c) => c.id === 'aurel');
+      const refX = chime ? chime.x - 28 : 25, refZ = chime ? chime.z : 548;
+      const nearHero = Math.hypot(ax - PASTURE.cx, az - PASTURE.cz) < 290;
+      ax = nearHero ? ax * 0.65 + PASTURE.cx * 0.35 : refX;
+      az = nearHero ? az * 0.65 + PASTURE.cz * 0.35 : refZ;
+    }
+
+    let added = 0;
+    for (let tries = 0; tries < 1800 && added < budget; tries++) {
+      let x, z;
+      if (Math.random() < 0.75) {
+        const a = Math.random() * 6.283, r = 9 + Math.random() * 48;
+        x = ax + Math.cos(a) * r;
+        z = az + Math.sin(a) * r;
+      } else {
+        const u = Math.random() * 2 - 1, v = Math.random() * 2 - 1;
+        if (u * u + v * v > 0.95) continue;
+        x = PASTURE.cx + u * PASTURE.rx;
+        z = PASTURE.cz + v * PASTURE.rz;
+      }
+      if (!this._validSpot(x, z, 4)) continue;
+      if (Math.hypot(x - p.pos.x, z - p.pos.z) < 4.5) continue;
+      if (this.list.some((c) => c.alive && Math.hypot(c.pos.x - x, c.pos.z - z) < 2.2)) continue;
+      this._addCow(x, z);
+      added++;
+    }
+    if (added > 0) {
+      g.emit('cow', { phase: 'wave', added, total: this.list.length });
+    }
+    return added;
+  }
+
   begin() {
-    const g = this.g, W = g.world;
+    const g = this.g;
     this.list.length = 0;
     this.active = true;
     this.left = PASTURE.duration;
     this.slain = 0;
     this.awardedThisRun = false;
     this.mooTimer = 1.8;
+    this.waveTimer = PASTURE.waveEvery;
 
     const chime = g.chimes?.list?.find((c) => c.id === 'aurel');
     // Place a welcoming vanguard herd right down the western grass from the Aurel chimes so the
@@ -288,7 +369,7 @@ export class Cows {
       const x = PASTURE.cx + u * PASTURE.rx, z = PASTURE.cz + v * PASTURE.rz;
       if (this._validSpot(x, z, 8) && herds.every(([hx, hz]) => Math.hypot(hx - x, hz - z) > 18.5)) herds.push([x, z]);
     }
-    for (let tries = 0; tries < 4200 && seeds.length < this.max; tries++) {
+    for (let tries = 0; tries < 4200 && seeds.length < PASTURE.count; tries++) {
       let x, z;
       if (herds.length && Math.random() < 0.76) {
         const [hx, hz] = herds[seeds.length % herds.length];
@@ -304,40 +385,7 @@ export class Cows {
       seeds.push([x, z]);
     }
 
-    for (const [x, z] of seeds) {
-      const y = W.groundHeight(x, z);
-      const seed = Math.random();
-      const scale = 1.12 + seed * 0.24;   // large full-grown brown cows!
-      const hpMax = 30;
-      const cow = {
-        isCow: true,
-        alive: true,
-        state: 'roam',
-        pos: new THREE.Vector3(x, y, z),
-        yaw: Math.random() * 6.283,
-        wantYaw: Math.random() * 6.283,
-        speed: 0,
-        cruise: 0.85 + Math.random() * 0.55,
-        timer: 1 + Math.random() * 5,
-        grazing: Math.random() < 0.35,
-        phase: Math.random() * 6.283,
-        gait: 0,
-        flash: 0,
-        spawnK: 0.01,
-        deathT: 0,
-        fallSide: Math.random() < 0.5 ? -1 : 1,
-        coat: Math.random(),
-        seed,
-        scale,
-        hp: hpMax,
-        def: { name: 'Aurel Cow', hp: hpMax, radius: 0.95 * scale, core: 1.05 * scale },
-        get center() { return new THREE.Vector3(this.pos.x, this.pos.y + this.def.core, this.pos.z); },
-      };
-      this.list.push(cow);
-      if (Math.hypot(x - g.player.pos.x, z - g.player.pos.z) < 95) {
-        g.vfx.wave(x, y + 0.08, z, { r0: 0.3, r1: 2.8, life: 0.7, strength: 0.8, width: 0.08, color: [3.2, 2.3, 1.0] });
-      }
-    }
+    for (const [x, z] of seeds) this._addCow(x, z);
 
     g.flash = Math.max(g.flash, 0.35);
     if (chime) {
@@ -377,7 +425,7 @@ export class Cows {
     const mm = Math.floor(sec / 60), ss = String(sec % 60).padStart(2, '0');
     return {
       title: 'Secret Cow Level',
-      text: this.slain >= this.goal ? `Cow Slayer! earned  ·  ${mm}:${ss}` : `Cull twenty-five cows  ·  ${mm}:${ss}`,
+      text: this.slain >= this.goal ? `Cow Slayer! earned  ·  ${mm}:${ss}` : `Cull fifty cows  ·  ${mm}:${ss}`,
       count: this.slain >= this.goal ? `${this.slain} culled` : `${this.slain} / ${this.goal}`,
       mark: null,
       urgent: this.left < 15 && this.slain < this.goal,
@@ -435,6 +483,13 @@ export class Cows {
     if (this.left <= 0) {
       this.stop(true);
       return;
+    }
+
+    // Reinforce the herd every thirty seconds so fresh cattle keep gathering near the hero.
+    this.waveTimer -= dt;
+    if (this.waveTimer <= 0 && this.left > 2) {
+      this.waveTimer += PASTURE.waveEvery;
+      this._spawnWave(PASTURE.waveCount);
     }
 
     // Occasional contented pasture Moo from one of the nearby grazing cows.
@@ -509,10 +564,9 @@ export class Cows {
       c.phase += dt * (c.grazing ? 1.8 : 1.4 + c.speed * 3.4);
     }
 
-    // If every single cow on the mesa has been culled early, wrap up immediately in triumph!
-    if (aliveCount === 0 && this.list.length === 0) {
-      this.stop(true);
-      return;
+    // Never let the pasture run dry mid-event: if the hero somehow clears every cow, call in another wave.
+    if (aliveCount === 0 && this.list.length === 0 && this.left > 2) {
+      this._spawnWave(PASTURE.waveCount);
     }
     this._writeInstances();
   }
