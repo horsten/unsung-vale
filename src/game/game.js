@@ -36,7 +36,7 @@ export const DYES = {
   white: ['Choir white', [0.56, 0.54, 0.5], 'Find sixty lost notes', (g) => g.notes.count >= 60],
   green: ['Orchard green', [0.06, 0.17, 0.05], 'Do everything asked of you', (g) => g.quests.doneCount >= g.quests.total],
   violet: ['Echo violet', [0.13, 0.05, 0.26], 'Answer an echo at every court', (g) => (g.echoes ?? []).length >= g.spires.length],
-  cow: ['Cow Slayer!', [0.62, 0.6, 0.56], 'Cull twenty-five cows in the Aurel pasture', (g) => !!g.cowCape, true],
+  cow: ['Cow Slayer!', [0.62, 0.6, 0.56], 'Cull fifty cows in the Aurel pasture', (g) => !!g.cowCape, true],
 };
 
 const _pushO = new THREE.Vector3(), _pushD = new THREE.Vector3();

@@ -311,7 +311,7 @@ export class UI {
     }
     if (type === 'cow') {
       if (d.phase === 'begin') {
-        this.toast('Secret Cow Level', 'Cull twenty-five cows before two minutes pass');
+        this.toast('Secret Cow Level', 'Cull fifty cows before three minutes pass');
         if (!g.boss) {
           el.boss.classList.add('on', 'cow'); el.boss.classList.remove('won');
           el.bossNotches.innerHTML = [20, 40, 60, 80].map((pct) => `<i style="left:${pct}%"></i>`).join('');
@@ -319,7 +319,7 @@ export class UI {
         this._slow = 0;
       }
       if (d.phase === 'slain') this._slow = 0;
-      if (d.phase === 'cape') this.toast('Cow Slayer!', d.firstUnlock ? 'A new cape awaits under Hero (J)' : 'Twenty-five cattle culled once more');
+      if (d.phase === 'cape') this.toast('Cow Slayer!', d.firstUnlock ? 'A new cape awaits under Hero (J)' : 'Fifty cattle culled once more');
       if (d.phase === 'end') {
         if (!g.boss) el.boss.classList.remove('on', 'cow', 'won');
         this.toast('The herd vanishes', `${d.slain} ${d.slain === 1 ? 'cow' : 'cows'} culled${d.wonCape ? '  ·  Cow Slayer!' : ''}`);
