@@ -139,6 +139,15 @@ export class Player {
   // True while the blade can hurt something.
   get attackActive() { return this.state === 'attack' && this.attack && this.stateTime >= this.attack.hit[0] && this.stateTime <= this.attack.hit[1]; }
 
+  _tickStamina(dt) {
+    if (this.sprinting || this.swimFast) {
+      this.staminaWait = Math.max(this.staminaWait, 0.18);
+      return;
+    }
+    if (this.staminaWait > 0) this.staminaWait -= dt;
+    else this.stamina = Math.min(this.staminaMax, this.stamina + TUNE.staminaRegen * (this.charms.has('reed') ? 1.34 : 1) * dt);
+  }
+
   update(dt, input, camYaw) {
     const T = TUNE;
     this.stateTime += dt;
@@ -146,7 +155,6 @@ export class Player {
     this.pulseTimer = Math.max(0, this.pulseTimer - dt);
     this.jumpBuffer = Math.max(0, this.jumpBuffer - dt);
     this.dodgeBuffer = Math.max(0, this.dodgeBuffer - dt);
-    if (this.staminaWait > 0) this.staminaWait -= dt; else this.stamina = Math.min(this.staminaMax, this.stamina + T.staminaRegen * (this.charms.has('reed') ? 1.34 : 1) * dt);
 
     // Movement wish in world space, relative to the camera.
     const fx = Math.sin(camYaw), fz = Math.cos(camYaw);
@@ -155,9 +163,9 @@ export class Player {
     const wishLen = Math.min(1, wish.length());
     if (wishLen > 1e-3) wish.multiplyScalar(1 / wish.length());
 
-    if (this.state === 'dead') { this.vel.x *= Math.exp(-6 * dt); this.vel.z *= Math.exp(-6 * dt); this._integrate(dt); return; }
+    if (this.state === 'dead') { this.sprinting = this.swimFast = false; this.vel.x *= Math.exp(-6 * dt); this.vel.z *= Math.exp(-6 * dt); this._integrate(dt); return; }
     // Carried along a string of light: the string moves him (see strings.js).
-    if (this.state === 'ride') return;
+    if (this.state === 'ride') { this.sprinting = this.swimFast = false; this._tickStamina(dt); return; }
     // Water deep enough to float in: swim. Shallow water is waded through like ground.
     const surface = this.world.waterLevel(this.pos.x, this.pos.z);
     this.water = surface;
@@ -165,6 +173,9 @@ export class Player {
       if (this.vel.y < -6 || this.airTime > 0.3) this.emit('splash', { speed: -this.vel.y });
       this.setState('swim'); this.attack = null; this.comboStep = -1; this.sprinting = false;
     }
+    this.sprinting = this.state === 'move' && input.held.has('sprint') && wishLen > 0.5 && this.grounded;
+    this.swimFast = this.state === 'swim' && input.held.has('sprint') && wishLen > 0.5;
+    this._tickStamina(dt);
     if (this.state === 'swim') { this._swim(dt, input, wish, wishLen, surface); return; }
     if (input.pressed.has('jump')) this.jumpBuffer = T.buffer;
     if (input.pressed.has('dodge')) this.dodgeBuffer = this.film ? 1e-6 : T.buffer;
@@ -173,7 +184,6 @@ export class Player {
     this.sinceHurt = (this.sinceHurt ?? 99) + dt;
     if (this.sinceHurt > 9 && !this.inCombat && this.health < this.healthMax * 0.5) this.health = Math.min(this.healthMax * 0.5, this.health + 2.5 * dt);
     if (this.state === 'move') {
-      this.sprinting = input.held.has('sprint') && wishLen > 0.5 && this.grounded;
       if (this.sprinting) this.walking = false;
       const top = (this.sprinting ? T.sprint : wishLen > 0.55 && !this.walking ? T.run : T.walk) * (this.lockTarget ? 0.82 : 1);
       const accel = this.grounded ? T.accel : T.airAccel;
@@ -277,8 +287,7 @@ export class Player {
   // where the bottom comes up under him or with a kick up onto a low bank.
   _swim(dt, input, wish, wishLen, surface) {
     const T = TUNE, W = this.world;
-    const fast = input.held.has('sprint') && wishLen > 0.5;
-    this.swimFast = fast;
+    const fast = this.swimFast;
     // A subtle push-and-glide surge on the breaststroke pull, steady trim at a crawl.
     const surge = !fast && wishLen > 0.1 ? 1 + 0.14 * Math.sin((this.stepPhase - 0.22) * Math.PI * 2) : 1;
     const top = (fast ? T.swimFast : T.swim * surge) * wishLen;
