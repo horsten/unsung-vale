@@ -3,12 +3,14 @@
 import * as THREE from 'three';
 import { createChimePlayer } from './chimes.js';
 import { createSpirePlayer } from './spire.js';
+import { createCowAudio } from './cows.js';
 
 export function connectAudio(audio, game, ui, falls) {
   const right = new THREE.Vector3(), cam = new THREE.Vector3();
   const at = (name, pos, opts) => audio.sfxAt(name, pos, cam, right, opts);
   const chimePlayer = createChimePlayer(audio);
   const spirePlayer = createSpirePlayer(audio);
+  const cowAudio = createCowAudio(audio);
   let triumph = 0;
   // A newer sound where the set has one, the older stand-in where it does not.
   const k = (name, alt) => (audio.manifest?.sfx?.[name] ? name : alt);
@@ -68,6 +70,7 @@ export function connectAudio(audio, game, ui, falls) {
     if (type === 'geode') { audio.sfx('shatter', { volume: 0.45, pitch: 1.5, spread: 0 }); audio.sfx(k('crystal', 'pickup'), { volume: 0.5, pitch: 1.2 + Math.random() * 0.3, spread: 0, wet: 0.4 }); }
     if (type === 'bark' && !d.off) audio.sfx(k('talk', 'ui_hover'), { volume: 0.2, pitch: d.n?.def.h < 0.8 ? 1.45 : 0.95 + Math.random() * 0.2, spread: 0 });
     if (type === 'chime') chimePlayer.onEvent(d, cam, right);
+    if (type === 'cow') cowAudio.onEvent(d, cam, right);
     if (type === 'cadence') {
       if (d.up) audio.sfx(k('item', 'pickup'), { volume: 0.3, pitch: 0.85 + 0.16 * d.level, spread: 0, wet: 0.45 });
       if (d.up && d.level === 4) audio.sfx(k('bell', 'crystal'), { volume: 0.32, pitch: 1.5, spread: 0, wet: 0.5 });
@@ -95,7 +98,7 @@ export function connectAudio(audio, game, ui, falls) {
     if (type === 'hit') {
       // Steel on crystal: the bright ring of the blade, a chip of crystal, and weight under the big ones.
       audio.sfx('hit', { volume: d.heavy ? 0.75 : 0.65 });
-      audio.sfx('crystal', { volume: 0.34, delay: 0.02 });
+      if (!d.cow) audio.sfx('crystal', { volume: 0.34, delay: 0.02 });
       if (d.heavy) audio.sfx('hit_heavy', { volume: 0.5 });
       if (d.enemy?.def.boss) audio.sfx('block', { volume: 0.3, wet: 0.3 });        // the colossus rings like struck armour
     }
