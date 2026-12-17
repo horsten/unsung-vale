@@ -72,16 +72,47 @@ export class Chimes {
       this.list.push({ id, n, x, y, z, yaw, bells, next: 0, done: done.includes(id), glow: done.includes(id) ? 1 : 0, finale: null });
     });
     game.addProp(frames);
+    if (game.player) {
+      game.player.chimeAssist = (cx, cz, hasWish, lunge) => this._assistSwing(game.player, cx, cz, hasWish, lunge);
+    }
   }
 
   get doneCount() { return this.list.filter((c) => c.done).length; }
+
+  // When standing right before a chime stand with no enemy targeted, let a stationary swing follow
+  // the camera's aim and stop at comfortable blade reach rather than lunging past into a neighbour.
+  _assistSwing(p, camX, camZ, hasWish, lunge) {
+    let stand = null, sd = 3.6;
+    for (const c of this.list) {
+      if (Math.abs(p.pos.y - c.y) > 1.5) continue;
+      const d = Math.hypot(p.pos.x - c.x, p.pos.z - c.z);
+      if (d < sd) { sd = d; stand = c; }
+    }
+    if (!stand) return null;
+    if (!hasWish) {
+      const canSeeBell = stand.bells.some((b) => {
+        const dx = b.x - p.pos.x, dz = b.z - p.pos.z;
+        const along = dx * camX + dz * camZ, perp = Math.abs(dx * camZ - dz * camX);
+        return along > 0.05 && along < 2.7 && perp < 1.35;
+      });
+      if (canSeeBell) p.yaw = Math.atan2(camX, camZ);
+    }
+    const f = p.facing;
+    let bestAlong = Infinity;
+    for (const b of stand.bells) {
+      const dx = b.x - p.pos.x, dz = b.z - p.pos.z;
+      const along = dx * f.x + dz * f.z, perp = Math.abs(dx * f.z - dz * f.x);
+      if (along > -0.05 && along < 2.5 && perp < 1.05 && along < bestAlong) bestAlong = along;
+    }
+    if (!Number.isFinite(bestAlong)) return null;
+    return Math.min(lunge, Math.max(0.25, (bestAlong - 0.9) * 6.0));
+  }
 
   _ring(c, b) {
     const g = this.g;
     b.swing = 1;
     if (c.done) {
-      b.flare = Math.max(b.flare ?? 0, 0.55);
-      for (const q of c.bells) if (q !== b) q.swing = Math.max(q.swing, 0.2);
+      b.flare = Math.max(b.flare ?? 0, 0.65);
       const canCow = c.id === 'aurel' && !g.cine && !g.cows?.active && g.spires?.find((s) => s.id === 'aurel')?.tuned;
       if (canCow) {
         const step = c.cowStep ?? 0;
@@ -294,17 +325,33 @@ export class Chimes {
       }
       if (!playing || d > 6) continue;
       if (!c.done && !this.hinted && d < 5) { this.hinted = true; g.emit('hint', { title: 'Chimes', text: 'Three voices hang here. Strike them with the blade, from the lowest voice to the highest.' }); }
-      // A swing that passes through a chime rings it, once per swing.
+      // A swing that passes through a chime rings only the single bell with the greatest
+      // blade-to-bell hitbox overlap, masking the other two for the rest of the swing.
       if (!p.attackActive) continue;
       if (p.hitDone.has(c) || Math.abs(p.pos.y - c.y) > 1.5) continue;
-      let best = null, bs = 0.55;
+      const ox = p.swingStart ? (p.swingStart.x + p.pos.x) * 0.5 : p.pos.x;
+      const oz = p.swingStart ? (p.swingStart.z + p.pos.z) * 0.5 : p.pos.z;
+      const fx = p.facing.x, fz = p.facing.z;
+      const bladeR = 0.43;
+      let best = null, bestOverlap = 0;
       for (const b of c.bells) {
-        const dx = b.x - p.pos.x, dz = b.z - p.pos.z, dd = Math.hypot(dx, dz);
-        if (dd > 2.6) continue;
-        const aim = dd < 0.4 ? 1 : (dx * p.facing.x + dz * p.facing.z) / dd;
-        if (aim > bs) { bs = aim; best = b; }
+        const dx = b.x - ox, dz = b.z - oz;
+        const along = dx * fx + dz * fz;
+        if (along < -0.05 || along > 2.35) continue;
+        const perp = Math.abs(dx * fz - dz * fx);
+        const clamped = Math.max(0.15, Math.min(1.55, along));
+        const segDist = Math.hypot(along - clamped, perp);
+        const bellR = 0.33 + 0.08 * SIZE[b.voice];
+        const pen = bladeR + bellR - segDist;
+        if (pen <= 0) continue;
+        const overlap = pen / (1 + 0.65 * perp);
+        if (overlap > bestOverlap) { bestOverlap = overlap; best = b; }
       }
-      if (best) { p.hitDone.add(c); this._ring(c, best); }
+      if (best) {
+        p.hitDone.add(c);
+        p.noteHit?.(true);
+        this._ring(c, best);
+      }
     }
   }
 }

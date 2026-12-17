@@ -35,8 +35,20 @@ function getNoiseBuffer(ctx) {
   return buf;
 }
 
+let outShaperCurve = null;
+function getOutShaperCurve() {
+  if (outShaperCurve) return outShaperCurve;
+  const n = 512, c = new Float32Array(n);
+  for (let i = 0; i < n; i++) {
+    const x = (i / (n - 1)) * 4 - 2;
+    c[i] = 1.45 * Math.tanh(x / 1.45);
+  }
+  outShaperCurve = c;
+  return c;
+}
+
 export function createCowAudio(audio) {
-  function spatialGainAndPan(pos, cam, right, range = 42) {
+  function spatialGainAndPan(pos, cam, right, range = 60) {
     if (!pos || !cam || !right) return { att: 1, pan: 0 };
     const dx = pos.x - cam.x, dy = (pos.y ?? cam.y) - cam.y, dz = pos.z - cam.z;
     const dist = Math.hypot(dx, dy, dz);
@@ -49,10 +61,10 @@ export function createCowAudio(audio) {
   function synthMoo({
     f0 = 132,
     dur = 0.98,
-    volume = 0.65,
+    volume = 1.15,
     pan = 0,
     delay = 0,
-    wet = 0.34,
+    wet = 0.36,
     startled = false,
     clapper = false,
   } = {}) {
@@ -61,18 +73,22 @@ export function createCowAudio(audio) {
     const t0 = c.currentTime + Math.max(0, delay);
     const tEnd = t0 + dur;
 
-    const out = c.createGain();
-    out.gain.setValueAtTime(0.0001, t0);
+    const voiceSum = c.createGain();
+    voiceSum.gain.setValueAtTime(0.0001, t0);
     if (startled) {
-      out.gain.linearRampToValueAtTime(volume, t0 + 0.035);
-      out.gain.setValueAtTime(volume * 0.92, t0 + dur * 0.45);
-      out.gain.exponentialRampToValueAtTime(0.0008, tEnd);
+      voiceSum.gain.linearRampToValueAtTime(volume, t0 + 0.032);
+      voiceSum.gain.setValueAtTime(volume * 0.94, t0 + dur * 0.48);
+      voiceSum.gain.exponentialRampToValueAtTime(0.0008, tEnd);
     } else {
-      out.gain.linearRampToValueAtTime(volume * 0.52, t0 + 0.08);
-      out.gain.linearRampToValueAtTime(volume, t0 + Math.min(0.24, dur * 0.28));
-      out.gain.setValueAtTime(volume * 0.88, t0 + dur * 0.64);
-      out.gain.exponentialRampToValueAtTime(0.0008, tEnd);
+      voiceSum.gain.linearRampToValueAtTime(volume * 0.62, t0 + 0.07);
+      voiceSum.gain.linearRampToValueAtTime(volume, t0 + Math.min(0.22, dur * 0.26));
+      voiceSum.gain.setValueAtTime(volume * 0.92, t0 + dur * 0.68);
+      voiceSum.gain.exponentialRampToValueAtTime(0.0008, tEnd);
     }
+
+    const out = c.createWaveShaper();
+    out.curve = getOutShaperCurve();
+    voiceSum.connect(out);
 
     if (pan && c.createStereoPanner) {
       const panner = c.createStereoPanner();
@@ -101,25 +117,25 @@ export function createCowAudio(audio) {
       tink.type = 'triangle';
       tink.frequency.setValueAtTime(f0 * 5.4, t0);
       tink.frequency.exponentialRampToValueAtTime(f0 * 3.8, t0 + 0.055);
-      tg.gain.setValueAtTime(volume * 0.16, t0);
+      tg.gain.setValueAtTime(Math.min(0.26, volume * 0.16), t0);
       tg.gain.exponentialRampToValueAtTime(0.0005, t0 + 0.06);
-      tink.connect(tg); tg.connect(out);
+      tink.connect(tg); tg.connect(voiceSum);
       tink.start(t0); tink.stop(t0 + 0.065);
     }
 
     // Glottal source: sawtooth + square harmonics + sub-octave chest resonance + breath noise.
     const drive = c.createGain();
-    drive.gain.value = 0.85;
+    drive.gain.value = 1.25;
     const shaper = c.createWaveShaper();
     shaper.curve = getShaperCurve();
     drive.connect(shaper);
 
     const osc1 = c.createOscillator(), g1 = c.createGain();
-    osc1.type = 'sawtooth'; g1.gain.value = 0.68;
+    osc1.type = 'sawtooth'; g1.gain.value = 0.72;
     const osc2 = c.createOscillator(), g2 = c.createGain();
-    osc2.type = 'square'; g2.gain.value = 0.22;
+    osc2.type = 'square'; g2.gain.value = 0.26;
     const sub = c.createOscillator(), gSub = c.createGain();
-    sub.type = 'sine'; gSub.gain.value = 0.26;
+    sub.type = 'sine'; gSub.gain.value = 0.30;
 
     // Pitch contour: 'Mmm' low -> open 'MOOO' swell -> gentle droop (or startled upward yelp).
     const setPitch = (param, mult) => {
@@ -157,8 +173,8 @@ export function createCowAudio(audio) {
     const noise = c.createBufferSource(), ng = c.createGain();
     noise.buffer = getNoiseBuffer(c);
     noise.loop = true;
-    ng.gain.setValueAtTime(0.09, t0);
-    ng.gain.linearRampToValueAtTime(0.04, tEnd);
+    ng.gain.setValueAtTime(0.11, t0);
+    ng.gain.linearRampToValueAtTime(0.045, tEnd);
 
     osc1.connect(g1); g1.connect(drive);
     osc2.connect(g2); g2.connect(drive);
@@ -170,40 +186,52 @@ export function createCowAudio(audio) {
     const vPeak = t0 + (startled ? 0.14 : Math.min(0.30, dur * 0.32));
 
     const f1 = c.createBiquadFilter(), f1G = c.createGain();
-    f1.type = 'bandpass'; f1.Q.value = 4.6;
-    f1.frequency.setValueAtTime(240, t0);
-    f1.frequency.linearRampToValueAtTime(365, vPeak);
-    f1.frequency.linearRampToValueAtTime(305, tEnd);
-    f1G.gain.value = 1.35;
+    f1.type = 'bandpass'; f1.Q.value = 4.2;
+    f1.frequency.setValueAtTime(245, t0);
+    f1.frequency.linearRampToValueAtTime(375, vPeak);
+    f1.frequency.linearRampToValueAtTime(310, tEnd);
+    f1G.gain.value = 1.85;
 
     const f2 = c.createBiquadFilter(), f2G = c.createGain();
-    f2.type = 'bandpass'; f2.Q.value = 5.8;
-    f2.frequency.setValueAtTime(580, t0);
-    f2.frequency.setValueAtTime(610, mOpen);
-    f2.frequency.exponentialRampToValueAtTime(910, vPeak);
-    f2.frequency.exponentialRampToValueAtTime(705, tEnd);
-    f2G.gain.setValueAtTime(0.18, t0);
-    f2G.gain.linearRampToValueAtTime(0.95, vPeak);
-    f2G.gain.linearRampToValueAtTime(0.68, tEnd);
+    f2.type = 'bandpass'; f2.Q.value = 5.0;
+    f2.frequency.setValueAtTime(590, t0);
+    f2.frequency.setValueAtTime(620, mOpen);
+    f2.frequency.exponentialRampToValueAtTime(930, vPeak);
+    f2.frequency.exponentialRampToValueAtTime(720, tEnd);
+    f2G.gain.setValueAtTime(0.28, t0);
+    f2G.gain.linearRampToValueAtTime(1.65, vPeak);
+    f2G.gain.linearRampToValueAtTime(1.18, tEnd);
+
+    // Outdoor cattle nasal-horn presence resonance (1.28–1.48 kHz) so every Moo carries clearly
+    // over sword swings, wind, and court music.
+    const f4 = c.createBiquadFilter(), f4G = c.createGain();
+    f4.type = 'bandpass'; f4.Q.value = 4.2;
+    f4.frequency.setValueAtTime(1260, t0);
+    f4.frequency.linearRampToValueAtTime(1480, vPeak);
+    f4.frequency.linearRampToValueAtTime(1280, tEnd);
+    f4G.gain.setValueAtTime(0.16, t0);
+    f4G.gain.linearRampToValueAtTime(0.72, vPeak);
+    f4G.gain.linearRampToValueAtTime(0.45, tEnd);
 
     const f3 = c.createBiquadFilter(), f3G = c.createGain();
-    f3.type = 'bandpass'; f3.Q.value = 6.5;
-    f3.frequency.setValueAtTime(1850, t0);
-    f3.frequency.linearRampToValueAtTime(2180, vPeak);
-    f3.frequency.linearRampToValueAtTime(1920, tEnd);
-    f3G.gain.setValueAtTime(0.08, t0);
-    f3G.gain.linearRampToValueAtTime(0.34, vPeak);
-    f3G.gain.linearRampToValueAtTime(0.2, tEnd);
+    f3.type = 'bandpass'; f3.Q.value = 5.8;
+    f3.frequency.setValueAtTime(1880, t0);
+    f3.frequency.linearRampToValueAtTime(2220, vPeak);
+    f3.frequency.linearRampToValueAtTime(1940, tEnd);
+    f3G.gain.setValueAtTime(0.14, t0);
+    f3G.gain.linearRampToValueAtTime(0.76, vPeak);
+    f3G.gain.linearRampToValueAtTime(0.44, tEnd);
 
     // Warm chest body lowpass under the formants so the voice feels large-bodied, not thin.
     const chest = c.createBiquadFilter(), chestG = c.createGain();
-    chest.type = 'lowpass'; chest.frequency.value = 340; chest.Q.value = 0.9;
-    chestG.gain.value = 0.48;
+    chest.type = 'lowpass'; chest.frequency.value = 360; chest.Q.value = 0.9;
+    chestG.gain.value = 0.72;
 
-    shaper.connect(f1); f1.connect(f1G); f1G.connect(out);
-    shaper.connect(f2); f2.connect(f2G); f2G.connect(out);
-    shaper.connect(f3); f3.connect(f3G); f3G.connect(out);
-    shaper.connect(chest); chest.connect(chestG); chestG.connect(out);
+    shaper.connect(f1); f1.connect(f1G); f1G.connect(voiceSum);
+    shaper.connect(f2); f2.connect(f2G); f2G.connect(voiceSum);
+    shaper.connect(f4); f4.connect(f4G); f4G.connect(voiceSum);
+    shaper.connect(f3); f3.connect(f3G); f3G.connect(voiceSum);
+    shaper.connect(chest); chest.connect(chestG); chestG.connect(voiceSum);
 
     const stopAt = tEnd + 0.04;
     osc1.start(t0); osc2.start(t0); sub.start(t0); vib.start(t0); noise.start(t0);
@@ -211,12 +239,12 @@ export function createCowAudio(audio) {
   }
 
   // Rustic clanking bronze cowbell overtones.
-  function synthCowbell({ freq = 540, volume = 0.25, pan = 0, delay = 0 } = {}) {
+  function synthCowbell({ freq = 540, volume = 0.34, pan = 0, delay = 0 } = {}) {
     if (!audio.ready || audio.ctx?.state !== 'running' || volume < 0.006) return;
     const c = audio.ctx, t0 = c.currentTime + Math.max(0, delay);
     const g = c.createGain();
     g.gain.setValueAtTime(volume, t0);
-    g.gain.exponentialRampToValueAtTime(0.0008, t0 + 0.32);
+    g.gain.exponentialRampToValueAtTime(0.0008, t0 + 0.34);
     const bp = c.createBiquadFilter();
     bp.type = 'bandpass'; bp.frequency.value = freq * 1.35; bp.Q.value = 2.4;
     bp.connect(g);
@@ -229,53 +257,53 @@ export function createCowAudio(audio) {
       o.type = 'square';
       o.frequency.setValueAtTime(freq * r, t0);
       o.connect(bp);
-      o.start(t0); o.stop(t0 + 0.34);
+      o.start(t0); o.stop(t0 + 0.36);
     }
   }
 
   return {
     onEvent(d, cam, right) {
       if (d.phase === 'chimeMoo') {
-        const { att, pan } = spatialGainAndPan(d.pos, cam, right, 38);
+        const { att, pan } = spatialGainAndPan(d.pos, cam, right, 65);
         // Large bell = deep bull baritone, Middle = warm cow mezzo, Small = bright calf/heifer alto.
         const baseF0 = [114, 134, 154][d.voice ?? 0] ?? 130;
         const lift = 1 + Math.max(0, (d.step ?? 3) - 3) * 0.018;
-        synthMoo({ f0: baseF0 * lift, dur: 0.96, volume: 0.74 * Math.max(0.45, att), pan, wet: 0.38, clapper: true });
+        synthMoo({ f0: baseF0 * lift, dur: 1.0, volume: 1.28 * Math.max(0.82, att), pan, wet: 0.42, clapper: true });
       } else if (d.phase === 'begin') {
         // Answering chorus of Moos rolling in from across the Aurel pasture + rustic cowbells!
-        synthCowbell({ freq: 525, volume: 0.24, pan: -0.25, delay: 0.18 });
-        synthCowbell({ freq: 585, volume: 0.2, pan: 0.35, delay: 0.46 });
-        synthMoo({ f0: 118, dur: 1.18, volume: 0.56, pan: -0.55, delay: 0.28, wet: 0.45 });
-        synthMoo({ f0: 144, dur: 1.02, volume: 0.5, pan: 0.48, delay: 0.56, wet: 0.45 });
-        synthMoo({ f0: 106, dur: 1.28, volume: 0.46, pan: -0.15, delay: 0.84, wet: 0.5 });
+        synthCowbell({ freq: 525, volume: 0.34, pan: -0.25, delay: 0.18 });
+        synthCowbell({ freq: 585, volume: 0.30, pan: 0.35, delay: 0.46 });
+        synthMoo({ f0: 118, dur: 1.22, volume: 1.12, pan: -0.55, delay: 0.26, wet: 0.46 });
+        synthMoo({ f0: 144, dur: 1.06, volume: 1.02, pan: 0.48, delay: 0.54, wet: 0.46 });
+        synthMoo({ f0: 106, dur: 1.30, volume: 0.95, pan: -0.15, delay: 0.82, wet: 0.5 });
       } else if (d.phase === 'grazingMoo') {
-        const { att, pan } = spatialGainAndPan(d.pos, cam, right, 46);
-        if (att < 0.04) return;
+        const { att, pan } = spatialGainAndPan(d.pos, cam, right, 75);
+        if (att < 0.03) return;
         synthMoo({
           f0: (114 + (d.seed ?? 0.5) * 34),
-          dur: 0.9 + (d.seed ?? 0.5) * 0.35,
-          volume: 0.46 * att,
+          dur: 0.94 + (d.seed ?? 0.5) * 0.35,
+          volume: 0.96 * Math.max(0.22, att),
           pan,
-          wet: 0.32,
+          wet: 0.35,
         });
-        if (Math.random() < 0.45) synthCowbell({ freq: 490 + (d.seed ?? 0.5) * 110, volume: 0.12 * att, pan, delay: 0.12 });
+        if (Math.random() < 0.48) synthCowbell({ freq: 490 + (d.seed ?? 0.5) * 110, volume: 0.20 * Math.max(0.2, att), pan, delay: 0.12 });
       } else if (d.phase === 'hit') {
-        const { att, pan } = spatialGainAndPan(d.pos, cam, right, 34);
+        const { att, pan } = spatialGainAndPan(d.pos, cam, right, 54);
         audio.sfx('land', { volume: 0.45 * Math.max(0.3, att), pitch: 0.78, pan });
-        if (!d.killed && Math.random() < 0.55) {
-          synthMoo({ f0: 142 + Math.random() * 24, dur: 0.36, volume: 0.38 * att, pan, startled: true, wet: 0.22 });
+        if (!d.killed && Math.random() < 0.72) {
+          synthMoo({ f0: 142 + Math.random() * 24, dur: 0.40, volume: 0.88 * Math.max(0.42, att), pan, startled: true, wet: 0.24 });
         }
       } else if (d.phase === 'slain') {
-        const { att, pan } = spatialGainAndPan(d.pos, cam, right, 38);
-        synthMoo({ f0: 136 + (d.seed ?? 0.5) * 32, dur: 0.44, volume: 0.54 * Math.max(0.25, att), pan, startled: true, wet: 0.28 });
-        synthCowbell({ freq: 520 + (d.seed ?? 0.5) * 90, volume: 0.16 * Math.max(0.25, att), pan, delay: 0.02 });
+        const { att, pan } = spatialGainAndPan(d.pos, cam, right, 60);
+        synthMoo({ f0: 136 + (d.seed ?? 0.5) * 32, dur: 0.48, volume: 1.14 * Math.max(0.48, att), pan, startled: true, wet: 0.30 });
+        synthCowbell({ freq: 520 + (d.seed ?? 0.5) * 90, volume: 0.26 * Math.max(0.35, att), pan, delay: 0.02 });
         audio.sfx('land_heavy', { volume: 0.38 * Math.max(0.25, att), pitch: 0.85, pan, delay: 0.18 });
       } else if (d.phase === 'cape') {
-        audio.sfx(audio.manifest?.sfx?.quest_done ? 'quest_done' : 'restore', { volume: 0.75, spread: 0, wet: 0.4 });
-        synthCowbell({ freq: 587.3, volume: 0.22, pan: -0.2, delay: 0.12 });
-        synthCowbell({ freq: 659.3, volume: 0.24, pan: 0.2, delay: 0.26 });
+        audio.sfx(audio.manifest?.sfx?.quest_done ? 'quest_done' : 'restore', { volume: 0.78, spread: 0, wet: 0.4 });
+        synthCowbell({ freq: 587.3, volume: 0.30, pan: -0.2, delay: 0.12 });
+        synthCowbell({ freq: 659.3, volume: 0.32, pan: 0.2, delay: 0.26 });
       } else if (d.phase === 'end') {
-        synthMoo({ f0: 112, dur: 1.25, volume: 0.42, pan: -0.2, delay: 0.1, wet: 0.5 });
+        synthMoo({ f0: 112, dur: 1.28, volume: 0.94, pan: -0.2, delay: 0.1, wet: 0.5 });
       }
     },
   };

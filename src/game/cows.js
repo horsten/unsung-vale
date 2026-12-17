@@ -1,7 +1,7 @@
 // The Secret Cow Level: a whimsical pasture hidden on the western meadow of the Aurel Court.
 // Once the Aurel spire sings and its field chimes have been set right, ringing S-M-L-S-M-L-L-L-S
 // calls forth a herd of large passive brown cattle across the western meadow for two minutes.
-// Culling fifty in a single run unlocks the previously hidden 'Cow Slayer!' polka-dot cape.
+// Culling twenty-five in a single run unlocks the previously hidden 'Cow Slayer!' polka-dot cape.
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { COMMON, SKYMAP } from '../engine/glsl.js';
@@ -11,7 +11,7 @@ import { TERRAIN_SAMPLING } from '../world/terrain.js';
 import { POOLS } from '../world/layout.js';
 
 // Western meadow of the Aurel mesa (matching the highlighted oval west of the Aurel Court spire).
-export const PASTURE = { cx: -55, cz: 560, rx: 158, rz: 228, goal: 50, duration: 120, count: 90 };
+export const PASTURE = { cx: -55, cz: 560, rx: 158, rz: 228, goal: 25, duration: 120, count: 180 };
 
 // Part tags baked into aPart.w so a single instanced draw animates legs, grazing head, and tail:
 //   0: barrel torso / udder / rump
@@ -274,38 +274,37 @@ export class Cows {
     // player immediately sees cattle materialising, then scatter grazing herds across the oval.
     const seeds = [];
     if (chime) {
-      for (let k = 0; k < 12 && seeds.length < 10; k++) {
-        const a = Math.PI + (Math.random() - 0.5) * 1.5, r = 14 + Math.random() * 44;
+      for (let k = 0; k < 42 && seeds.length < 22; k++) {
+        const a = Math.PI + (Math.random() - 0.5) * 1.65, r = 12 + Math.random() * 52;
         const x = chime.x + Math.cos(a) * r, z = chime.z + Math.sin(a) * r;
-        if (this._validSpot(x, z, 6)) seeds.push([x, z]);
+        if (this._validSpot(x, z, 5) && seeds.every(([sx, sz]) => Math.hypot(sx - x, sz - z) >= 2.25)) seeds.push([x, z]);
       }
     }
     // Cluster centres for natural grazing herds across the oval, plus free roamers.
     const herds = [];
-    for (let tries = 0; tries < 160 && herds.length < 15; tries++) {
+    for (let tries = 0; tries < 360 && herds.length < 28; tries++) {
       const u = Math.random() * 2 - 1, v = Math.random() * 2 - 1;
-      if (u * u + v * v > 0.92) continue;
+      if (u * u + v * v > 0.94) continue;
       const x = PASTURE.cx + u * PASTURE.rx, z = PASTURE.cz + v * PASTURE.rz;
-      if (this._validSpot(x, z, 10) && herds.every(([hx, hz]) => Math.hypot(hx - x, hz - z) > 26)) herds.push([x, z]);
+      if (this._validSpot(x, z, 8) && herds.every(([hx, hz]) => Math.hypot(hx - x, hz - z) > 18.5)) herds.push([x, z]);
     }
-    for (let tries = 0; tries < 900 && seeds.length < this.max; tries++) {
+    for (let tries = 0; tries < 4200 && seeds.length < this.max; tries++) {
       let x, z;
-      if (herds.length && Math.random() < 0.78) {
+      if (herds.length && Math.random() < 0.76) {
         const [hx, hz] = herds[seeds.length % herds.length];
-        const a = Math.random() * 6.283, r = 3 + Math.random() * 18;
+        const a = Math.random() * 6.283, r = 2.5 + Math.random() * 21;
         x = hx + Math.cos(a) * r; z = hz + Math.sin(a) * r;
       } else {
         const u = Math.random() * 2 - 1, v = Math.random() * 2 - 1;
-        if (u * u + v * v > 0.95) continue;
+        if (u * u + v * v > 0.96) continue;
         x = PASTURE.cx + u * PASTURE.rx; z = PASTURE.cz + v * PASTURE.rz;
       }
       if (!this._validSpot(x, z, 4)) continue;
-      if (seeds.some(([sx, sz]) => Math.hypot(sx - x, sz - z) < 2.6)) continue;
+      if (seeds.some(([sx, sz]) => Math.hypot(sx - x, sz - z) < 2.25)) continue;
       seeds.push([x, z]);
     }
 
     for (const [x, z] of seeds) {
-      W.stream(x, z, 4);
       const y = W.groundHeight(x, z);
       const seed = Math.random();
       const scale = 1.12 + seed * 0.24;   // large full-grown brown cows!
@@ -378,7 +377,7 @@ export class Cows {
     const mm = Math.floor(sec / 60), ss = String(sec % 60).padStart(2, '0');
     return {
       title: 'Secret Cow Level',
-      text: this.slain >= this.goal ? `Cow Slayer! earned  ·  ${mm}:${ss}` : `Cull fifty cows  ·  ${mm}:${ss}`,
+      text: this.slain >= this.goal ? `Cow Slayer! earned  ·  ${mm}:${ss}` : `Cull twenty-five cows  ·  ${mm}:${ss}`,
       count: this.slain >= this.goal ? `${this.slain} culled` : `${this.slain} / ${this.goal}`,
       mark: null,
       urgent: this.left < 15 && this.slain < this.goal,
@@ -441,8 +440,8 @@ export class Cows {
     // Occasional contented pasture Moo from one of the nearby grazing cows.
     this.mooTimer -= dt;
     if (this.mooTimer <= 0) {
-      this.mooTimer = 2.6 + Math.random() * 3.4;
-      const near = this.list.filter((c) => c.alive && Math.hypot(c.pos.x - p.pos.x, c.pos.z - p.pos.z) < 68);
+      this.mooTimer = 1.8 + Math.random() * 2.5;
+      const near = this.list.filter((c) => c.alive && Math.hypot(c.pos.x - p.pos.x, c.pos.z - p.pos.z) < 78);
       if (near.length) {
         const pick = near[Math.floor(Math.random() * near.length)];
         g.emit('cow', { phase: 'grazingMoo', pos: pick.pos, seed: pick.seed });
