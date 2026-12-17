@@ -20,7 +20,7 @@ const wrap = (a) => Math.atan2(Math.sin(a), Math.cos(a));
 // The guide: what the cards say in passing, kept where it can be read again.
 const GUIDE = [
   ['The blade', [
-    ['Combo and heavy', 'Left mouse strikes, three cuts to a combo. Right mouse is the heavy blow: slower, and it cracks a warden\'s guard.'],
+    ['Combo and heavy', 'Left mouse strikes, three cuts to a combo. Right mouse is the heavy blow: slower, and it cracks a warden\'s guard. A blow that finds its mark spends little breath; a swing through empty air spends much more.'],
     ['Falling strike', 'Strike in the air and he turns and comes down blade first. The higher the fall, the harder it lands.'],
     ['Cadence', 'Blows landed without one taken build cadence in four steps. Each step puts more weight in the blade; one hit taken and it is lost.'],
     ['Riposte', 'A blow slipped at the last instant leaves an opening. Strike at once and the cut lands far harder.'],
@@ -67,7 +67,7 @@ const KEYS = [
   ['Speak, tune, ride', 'E'], ['Map', 'M'], ['Journal', 'J'], ['Zoom', 'Mouse wheel'], ['Photo mode', 'H'], ['Full screen', 'F11'], ['Pause', 'Esc'],
 ];
 const EMBLEM = '<svg class="emblem" viewBox="0 0 64 64" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" aria-hidden="true"><path d="M11.2 50 A24 24 0 1 1 52.8 50"/><path d="M17.7 46.25 A16.5 16.5 0 1 1 46.3 46.25" opacity="0.75"/><path d="M24.2 42.5 A9 9 0 1 1 39.8 42.5" opacity="0.5"/><path d="M32 5 V59"/><path d="M32 33.4 L36.6 38 L32 42.6 L27.4 38 Z" fill="currentColor" stroke="none"/></svg>';
-const UPS = { health: ['Life', 'How much he can take', '+20'], stamina: ['Breath', 'Running, rolling and striking', '+15'], blade: ['Edge', 'How hard the blade bites', '+12%'] };
+const UPS = { health: ['Life', 'How much he can take', '+20'], stamina: ['Breath', 'Jumping, rolling and striking', '+15'], blade: ['Edge', 'How hard the blade bites', '+12%'] };
 const GIFT = { health: 'Life grows', stamina: 'Breath grows', blade: 'The edge is keener' };
 const MAP_HALF = 1150, MAP_RES = 720;
 const COMPASS = 150;       // pixels per radian of bearing
@@ -457,7 +457,7 @@ export class UI {
       }
       for (; n < el.foes.length; n++) el.foes[n].classList.remove('on');
     }
-    el.stamina.classList.toggle('out', p.stamina < 9);
+    el.stamina.classList.toggle('out', p.stamina < 6);
     // The side goal: a trial under way, else the followed quest.
     this._slow -= dt;
     if (this._slow <= 0) {

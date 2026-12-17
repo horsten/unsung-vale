@@ -7,21 +7,21 @@ export const TUNE = {
   walk: 1.7, run: 5.2, sprint: 7.8, accel: 26, airAccel: 9, turn: 12,
   gravity: 23, jump: 7.6, coyote: 0.12, buffer: 0.14,
   rollTime: 0.62, rollSpeed: 9.4, rollCost: 22, rollIFrames: [0.06, 0.44],
-  staminaMax: 100, staminaRegen: 26, staminaDelay: 0.7, sprintCost: 9, jumpCost: 6,
+  staminaMax: 100, staminaRegen: 26, staminaDelay: 0.7, sprintCost: 0, jumpCost: 6,
   healthMax: 100,
-  // Light combo steps: duration, active window, damage, lunge, stamina.
+  // Light combo steps: duration, active window, damage, lunge, breath on hit, extra breath on miss.
   combo: [
-    { t: 0.46, hit: [0.14, 0.27], dmg: 18, lunge: 3.2, cost: 9, arc: 1.5, reach: 2.5 },
-    { t: 0.46, hit: [0.13, 0.26], dmg: 21, lunge: 3.2, cost: 9, arc: 1.5, reach: 2.5 },
-    { t: 0.7, hit: [0.22, 0.42], dmg: 36, lunge: 4.2, cost: 14, arc: 6.3, reach: 2.9 },
+    { t: 0.46, hit: [0.14, 0.27], dmg: 18, lunge: 3.2, cost: 6, missCost: 9, arc: 1.5, reach: 2.5 },
+    { t: 0.46, hit: [0.13, 0.26], dmg: 21, lunge: 3.2, cost: 6, missCost: 9, arc: 1.5, reach: 2.5 },
+    { t: 0.7, hit: [0.22, 0.42], dmg: 36, lunge: 4.2, cost: 10, missCost: 12, arc: 6.3, reach: 2.9 },
   ],
-  heavy: { t: 0.86, hit: [0.33, 0.46], dmg: 58, lunge: 5.2, cost: 26, arc: 1.3, reach: 3.2 },
+  heavy: { t: 0.86, hit: [0.33, 0.46], dmg: 58, lunge: 5.2, cost: 18, missCost: 18, arc: 1.3, reach: 3.2 },
   pulseCooldown: 9, pulseRadius: 8.5,
   // Falling strike: a turn in the air, then straight down blade first.
-  plunge: { cost: 16, hang: 0.26, dive: 30, radius: 3.8, dmg: 34, recover: 0.5 },
-  swim: 2.7, swimFast: 4.0, swimCost: 5, swimDepth: 1.18,      // he floats with the water this far up his body
+  plunge: { cost: 11, missCost: 13, hang: 0.26, dive: 30, radius: 3.8, dmg: 34, recover: 0.5 },
+  swim: 2.7, swimFast: 4.0, swimCost: 0, swimDepth: 1.18,      // he floats with the water this far up his body
   // Sprinting strike: the run carried into a full turn of the blade.
-  dash: { t: 0.7, hit: [0.2, 0.42], dmg: 46, lunge: 13, cost: 18, arc: 6.3, reach: 3.0 },
+  dash: { t: 0.7, hit: [0.2, 0.42], dmg: 46, lunge: 13, cost: 12, missCost: 14, arc: 6.3, reach: 3.0 },
   // The refrain: he hums the note he carries and it mends him. A few to a journey between
   // places of rest; it takes a moment in which he cannot move or strike.
   refrain: { time: 0.95, at: 0.55, heal: 0.45, charges: 3 },
@@ -97,15 +97,30 @@ export class Player {
   }
 
   spend(cost) {
-    if (this.stamina < Math.min(cost, 8)) return false;
+    if (cost <= 0) return true;
+    if (this.stamina < Math.min(cost, 6)) return false;
     this.stamina = Math.max(0, this.stamina - cost);
     this.staminaWait = TUNE.staminaDelay;
     return true;
   }
 
+  // A blow that connects settles into its mark; an empty swing wrenches more breath out of him.
+  noteHit(clean = true) {
+    this.attackLanded = true;
+    if (clean) this.staminaWait = Math.min(this.staminaWait, TUNE.staminaDelay * 0.78);
+  }
+
+  whiff(extra) {
+    if (!(extra > 0) || this.film) return;
+    this.stamina = Math.max(0, this.stamina - extra);
+    this.staminaWait = Math.max(this.staminaWait, TUNE.staminaDelay * 1.2);
+    this.emit('whiff', { cost: extra });
+  }
+
   startAttack(desc, index) {
     if (!this.spend(desc.cost)) return false;
     this.attack = desc; this.comboStep = index; this.attackQueued = false; this.hitDone.clear();
+    this.attackLanded = false; this.whiffChecked = false;
     this.setState('attack');
     // Turn toward the lock target or the stick before committing.
     const want = this._wish.lengthSq() > 0.04 ? this._wish : this.facing;
@@ -158,9 +173,8 @@ export class Player {
     this.sinceHurt = (this.sinceHurt ?? 99) + dt;
     if (this.sinceHurt > 9 && !this.inCombat && this.health < this.healthMax * 0.5) this.health = Math.min(this.healthMax * 0.5, this.health + 2.5 * dt);
     if (this.state === 'move') {
-      this.sprinting = input.held.has('sprint') && wishLen > 0.5 && this.stamina > 1 && this.grounded;
+      this.sprinting = input.held.has('sprint') && wishLen > 0.5 && this.grounded;
       if (this.sprinting) this.walking = false;
-      if (this.sprinting) { this.stamina = Math.max(0, this.stamina - T.sprintCost * dt); this.staminaWait = 0.25; }
       const top = (this.sprinting ? T.sprint : wishLen > 0.55 && !this.walking ? T.run : T.walk) * (this.lockTarget ? 0.82 : 1);
       const accel = this.grounded ? T.accel : T.airAccel;
       const tx = wish.x * top * wishLen, tz = wish.z * top * wishLen;
@@ -206,6 +220,10 @@ export class Player {
       const drag = Math.exp(-7.5 * dt);
       this.vel.x *= drag; this.vel.z *= drag;
       if (input.pressed.has('attack')) this.attackQueued = true;
+      if (!this.whiffChecked && this.stateTime > a.hit[1]) {
+        this.whiffChecked = true;
+        if (!this.attackLanded && this.hitDone.size === 0) this.whiff(a.missCost ?? 0);
+      }
       if (this.dodgeBuffer > 0 && this.stateTime > a.hit[1] && this.spend(T.rollCost)) {
         this.dodgeBuffer = 0; this.setState('roll'); this.attack = null; this.comboStep = -1;
         const d = wishLen > 0.2 ? wish : this.facing;
@@ -259,9 +277,8 @@ export class Player {
   // where the bottom comes up under him or with a kick up onto a low bank.
   _swim(dt, input, wish, wishLen, surface) {
     const T = TUNE, W = this.world;
-    const fast = input.held.has('sprint') && wishLen > 0.5 && this.stamina > 1;
+    const fast = input.held.has('sprint') && wishLen > 0.5;
     this.swimFast = fast;
-    if (fast) { this.stamina = Math.max(0, this.stamina - T.swimCost * dt); this.staminaWait = 0.25; }
     // A subtle push-and-glide surge on the breaststroke pull, steady trim at a crawl.
     const surge = !fast && wishLen > 0.1 ? 1 + 0.14 * Math.sin((this.stepPhase - 0.22) * Math.PI * 2) : 1;
     const top = (fast ? T.swimFast : T.swim * surge) * wishLen;
